@@ -224,14 +224,14 @@ export function Portal(props: PortalProps): Comment {
 
   onCleanup(() => {
     disposed = true;
-    effectRunner.stop();
+    effectRunner.effect.stop();
     teardown();
   });
 
   return placeholder;
 }
 
-Portal[PORTAL_COMPONENT] = true;
+/*@__PURE__*/ Object.assign(Portal, { [PORTAL_COMPONENT]: true });
 
 /** Result of a successful Portal hydration claim. */
 interface AdoptedPortal {

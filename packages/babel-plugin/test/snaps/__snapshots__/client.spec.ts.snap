@@ -2,29 +2,29 @@
 
 exports[`should work with jsx client transform > extracts item-derived keys when map callback statements are present 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, patchAttr as _patchAttr$, memoEffect as _memoEffect$, createComponent as _createComponent$, For as _For$ } from "essor";
-const _t$2 = _template$("<li>");
-const _t$ = _template$("<ul>");
+const _t$ = /*#__PURE__*/_template$("<ul>");
+const _t$2 = /*#__PURE__*/_template$("<li>");
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, _createComponent$(_For$, {
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, _createComponent$(_For$, {
     get each() {
       return items;
     },
     children: item => {
       const label = getIconLinkLabel(item);
       return (() => {
-        const _root$2 = _t$2();
-        const _n$2 = _child$(_root$2);
+        const _el$2 = _t$2();
+        const _n$2 = _child$(_el$2);
         _memoEffect$(_p$ => {
           let _v$ = label;
-          _v$ !== _p$.a0 && _patchAttr$(_root$2, "data-test", _p$.a0, _p$.a0 = _v$);
+          _v$ !== _p$.a0 && _patchAttr$(_el$2, "data-test", _p$.a0, _p$.a0 = _v$);
           return _p$;
         }, {
           a0: undefined
         });
-        _insert$(_root$2, () => label, _n$2);
-        return _root$2;
+        _insert$(_el$2, () => label, _n$2);
+        return _el$2;
       })();
     },
     key: item => {
@@ -32,46 +32,46 @@ const element = (() => {
       return item.id;
     }
   }), _n$);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > handles signal variables in JSX expressions 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$ } from "essor";
-const _t$ = _template$("<div>");
+const _t$ = /*#__PURE__*/_template$("<div>");
 const $count = signal(0);
 (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, () => $count.value, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, () => $count.value, _n$);
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > handles signal variables in JSX props 1`] = `
 "import { template as _template$, patchClass as _patchClass$, memoEffect as _memoEffect$ } from "essor";
-const _t$ = _template$("<div>");
+const _t$ = /*#__PURE__*/_template$("<div>");
 const $value = signal('test');
 const fn = () => (() => {
-  const _root$ = _t$();
+  const _el$ = _t$();
   _memoEffect$(_p$ => {
     let _v$ = $value.value;
-    _v$ !== _p$.c0 && _patchClass$(_root$, _p$.c0, _p$.c0 = _v$);
+    _v$ !== _p$.c0 && _patchClass$(_el$, _p$.c0, _p$.c0 = _v$);
     return _p$;
   }, {
     c0: undefined
   });
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > keeps map expressions as plain inserts when enableFor is disabled 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$, For as _For$ } from "essor";
-const _t$ = _template$("<tbody>");
+const _t$ = /*#__PURE__*/_template$("<tbody>");
 (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, _createComponent$(_For$, {
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, _createComponent$(_For$, {
     get each() {
       return data.value;
     },
@@ -80,28 +80,28 @@ const _t$ = _template$("<tbody>");
     }),
     key: item => item.id
   }), _n$);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > preserves map callback statements and extracts keys into For callbacks 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$, For as _For$ } from "essor";
-const _t$2 = _template$("<li>");
-const _t$ = _template$("<ul>");
+const _t$ = /*#__PURE__*/_template$("<ul>");
+const _t$2 = /*#__PURE__*/_template$("<li>");
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, _createComponent$(_For$, {
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, _createComponent$(_For$, {
     get each() {
       return items;
     },
     children: item => {
       const label = getIconLinkLabel(item);
       return (() => {
-        const _root$2 = _t$2();
-        const _n$2 = _child$(_root$2);
-        _insert$(_root$2, () => label, _n$2);
-        return _root$2;
+        const _el$2 = _t$2();
+        const _n$2 = _child$(_el$2);
+        _insert$(_el$2, () => label, _n$2);
+        return _el$2;
       })();
     },
     key: item => {
@@ -109,25 +109,25 @@ const element = (() => {
       return label;
     }
   }), _n$);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > preserves statements before returned JSX in map block callbacks 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, patchAttr as _patchAttr$, memoEffect as _memoEffect$, createComponent as _createComponent$, For as _For$, patchClass as _patchClass$ } from "essor";
-const _t$5 = _template$("<span class=\\"text-sm\\">");
-const _t$4 = _template$("<span>");
-const _t$3 = _template$("<span class=\\"nav-icon-link-svg h-5 w-5\\">");
-const _t$2 = _template$("<a class=\\"nav-icon-link ml-3\\" target=\\"_blank\\" rel=\\"noopener noreferrer\\">");
-const _t$ = _template$("<div class=\\"hidden items-center sm:flex\\">");
+const _t$ = /*#__PURE__*/_template$("<div class=\\"hidden items-center sm:flex\\">");
+const _t$2 = /*#__PURE__*/_template$("<a class=\\"nav-icon-link ml-3\\" target=\\"_blank\\" rel=\\"noopener noreferrer\\">");
+const _t$3 = /*#__PURE__*/_template$("<span class=\\"nav-icon-link-svg h-5 w-5\\">");
+const _t$4 = /*#__PURE__*/_template$("<span>");
+const _t$5 = /*#__PURE__*/_template$("<span class=\\"text-sm\\">");
 const NavIconLinks = __props => {
   if (!__props.links?.length) {
     return null;
   }
   return (() => {
-    const _root$ = _t$();
-    const _n$ = _child$(_root$);
-    _insert$(_root$, _createComponent$(_For$, {
+    const _el$ = _t$();
+    const _n$ = _child$(_el$);
+    _insert$(_el$, _createComponent$(_For$, {
       get each() {
         return __props.links;
       },
@@ -135,61 +135,61 @@ const NavIconLinks = __props => {
         const label = getIconLinkLabel(item);
         const iconClass = getIconLinkClass(item.icon);
         return (() => {
-          const _root$2 = _t$2();
-          const _n$2 = _child$(_root$2);
+          const _el$2 = _t$2();
+          const _n$2 = _child$(_el$2);
           _memoEffect$(_p$ => {
             let _v$ = item.link;
-            _v$ !== _p$.a0 && _patchAttr$(_root$2, "href", _p$.a0, _p$.a0 = _v$);
+            _v$ !== _p$.a0 && _patchAttr$(_el$2, "href", _p$.a0, _p$.a0 = _v$);
             let _v$2 = label;
-            _v$2 !== _p$.a1 && _patchAttr$(_root$2, "aria-label", _p$.a1, _p$.a1 = _v$2);
+            _v$2 !== _p$.a1 && _patchAttr$(_el$2, "aria-label", _p$.a1, _p$.a1 = _v$2);
             let _v$3 = label;
-            _v$3 !== _p$.a2 && _patchAttr$(_root$2, "title", _p$.a2, _p$.a2 = _v$3);
+            _v$3 !== _p$.a2 && _patchAttr$(_el$2, "title", _p$.a2, _p$.a2 = _v$3);
             return _p$;
           }, {
             a0: undefined,
             a1: undefined,
             a2: undefined
           });
-          _insert$(_root$2, () => isSvgIcon(item.icon) ? (() => {
-            const _root$3 = _t$3();
+          _insert$(_el$2, () => isSvgIcon(item.icon) ? (() => {
+            const _el$3 = _t$3();
             _memoEffect$(_p$ => {
               let _v$4 = item.icon.svg;
-              _v$4 !== _p$.a0 && _patchAttr$(_root$3, "innerHTML", _p$.a0, _p$.a0 = _v$4);
+              _v$4 !== _p$.a0 && _patchAttr$(_el$3, "innerHTML", _p$.a0, _p$.a0 = _v$4);
               return _p$;
             }, {
               a0: undefined
             });
-            return _root$3;
+            return _el$3;
           })() : iconClass ? (() => {
-            const _root$4 = _t$4();
+            const _el$4 = _t$4();
             _memoEffect$(_p$ => {
               let _v$5 = \`\${iconClass} h-5 w-5 fill-current\`;
-              _v$5 !== _p$.c0 && _patchClass$(_root$4, _p$.c0, _p$.c0 = _v$5);
+              _v$5 !== _p$.c0 && _patchClass$(_el$4, _p$.c0, _p$.c0 = _v$5);
               return _p$;
             }, {
               c0: undefined
             });
-            return _root$4;
+            return _el$4;
           })() : (() => {
-            const _root$5 = _t$5();
-            const _n$3 = _child$(_root$5);
-            _insert$(_root$5, () => label, _n$3);
-            return _root$5;
+            const _el$5 = _t$5();
+            const _n$3 = _child$(_el$5);
+            _insert$(_el$5, () => label, _n$3);
+            return _el$5;
           })(), _n$2);
-          return _root$2;
+          return _el$2;
         })();
       }
     }), _n$);
-    return _root$;
+    return _el$;
   })();
 };"
 `;
 
 exports[`should work with jsx client transform > should correctly compile Fragment with element children 1`] = `
 "import { Fragment as _Fragment$, template as _template$, createComponent as _createComponent$, delegateEvents as _delegateEvents$ } from "essor";
-const _t$2 = _template$("<div class=\\"random\\">random router");
-const _t$ = _template$("<div class=\\"home\\">to about");
 import { useRouter } from 'essor-router';
+const _t$ = /*#__PURE__*/_template$("<div class=\\"home\\">to about");
+const _t$2 = /*#__PURE__*/_template$("<div class=\\"random\\">random router");
 const value = "string value";
 export default function Home() {
   const router = useRouter();
@@ -202,13 +202,13 @@ export default function Home() {
   return _createComponent$(_Fragment$, {
     get children() {
       return ["pure string string value", value, "1", undefined, false, true, Symbol(), (() => {
-        const _root$ = _t$();
-        _root$["_$click"] = onClick;
-        return _root$;
+        const _el$ = _t$();
+        _el$["_$click"] = onClick;
+        return _el$;
       })(), (() => {
-        const _root$2 = _t$2();
-        _root$2["_$click"] = onRandomClick;
-        return _root$2;
+        const _el$2 = _t$2();
+        _el$2["_$click"] = onRandomClick;
+        return _el$2;
       })()];
     }
   });
@@ -218,17 +218,17 @@ _delegateEvents$(["click"]);"
 
 exports[`should work with jsx client transform > should work with CSS Variables transform to inline style 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div style=\\"--color: red\\">Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div style=\\"--color: red\\">Hello, World!");
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > should work with For 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$, For as _For$ } from "essor";
-const _t$ = _template$("<tbody>");
+const _t$ = /*#__PURE__*/_template$("<tbody>");
 (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, _createComponent$(_For$, {
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, _createComponent$(_For$, {
     get each() {
       return data.value;
     },
@@ -240,25 +240,25 @@ const _t$ = _template$("<tbody>");
     })),
     key: item => item.id
   }), _n$);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > should work with className and className merge 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div class=\\"base extra\\">Content");
+const _t$ = /*#__PURE__*/_template$("<div class=\\"base extra\\">Content");
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > should work with concurrent mode 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$ } from "essor";
-const _t$2 = _template$("<div>Concurrent Mode Content");
-const _t$ = _template$("<div data-concurrent=\\"true\\">");
+const _t$ = /*#__PURE__*/_template$("<div data-concurrent=\\"true\\">");
+const _t$2 = /*#__PURE__*/_template$("<div>Concurrent Mode Content");
 const ConcurrentMode = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, () => __props.children, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, () => __props.children, _n$);
+  return _el$;
 })();
 const element = _createComponent$(ConcurrentMode, {
   get children() {
@@ -269,8 +269,8 @@ const element = _createComponent$(ConcurrentMode, {
 
 exports[`should work with jsx client transform > should work with concurrent mode and suspense 1`] = `
 "import { template as _template$, createComponent as _createComponent$, Suspense as _Suspense$ } from "essor";
-const _t$2 = _template$("<div>Loading...");
-const _t$ = _template$("<div>Concurrent Mode Suspended Content");
+const _t$ = /*#__PURE__*/_template$("<div>Concurrent Mode Suspended Content");
+const _t$2 = /*#__PURE__*/_template$("<div>Loading...");
 const element = _createComponent$(ConcurrentMode, {
   get children() {
     return [_createComponent$(_Suspense$, {
@@ -287,24 +287,24 @@ const element = _createComponent$(ConcurrentMode, {
 
 exports[`should work with jsx client transform > should work with conditional rendering 1`] = `
 "import { template as _template$, child as _child$, next as _next$, insert as _insert$ } from "essor";
-const _t$4 = _template$("<span>False");
-const _t$3 = _template$("<span>True");
-const _t$2 = _template$("<p>Visible Content");
-const _t$ = _template$("<div><!><!>");
+const _t$ = /*#__PURE__*/_template$("<div><!><!>");
+const _t$2 = /*#__PURE__*/_template$("<p>Visible Content");
+const _t$3 = /*#__PURE__*/_template$("<span>True");
+const _t$4 = /*#__PURE__*/_template$("<span>False");
 const isVisible = true;
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
   const _n$2 = _next$(_n$, 1);
-  _insert$(_root$, () => isVisible && _t$2(), _n$);
-  _insert$(_root$, () => isVisible ? _t$3() : _t$4(), _n$2);
-  return _root$;
+  _insert$(_el$, () => isVisible && _t$2(), _n$);
+  _insert$(_el$, () => isVisible ? _t$3() : _t$4(), _n$2);
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > should work with context 1`] = `
 "import { template as _template$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div>Themed Content");
+const _t$ = /*#__PURE__*/_template$("<div>Themed Content");
 const ThemeContext = {
   Provider: ({
     value,
@@ -321,7 +321,7 @@ const element = _createComponent$(ThemeContext.Provider, {
 
 exports[`should work with jsx client transform > should work with context and memo combination 1`] = `
 "import { template as _template$, patchAttr as _patchAttr$, memoEffect as _memoEffect$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div>Memo Content");
+const _t$ = /*#__PURE__*/_template$("<div>Memo Content");
 const ThemeContext = {
   Provider: ({
     value,
@@ -329,15 +329,15 @@ const ThemeContext = {
   }) => children
 };
 const MemoComponent = __props => (() => {
-  const _root$ = _t$();
+  const _el$ = _t$();
   _memoEffect$(_p$ => {
     let _v$ = __props.theme;
-    _v$ !== _p$.a0 && _patchAttr$(_root$, "data-theme", _p$.a0, _p$.a0 = _v$);
+    _v$ !== _p$.a0 && _patchAttr$(_el$, "data-theme", _p$.a0, _p$.a0 = _v$);
     return _p$;
   }, {
     a0: undefined
   });
-  return _root$;
+  return _el$;
 })();
 MemoComponent._memo = true;
 const element = _createComponent$(ThemeContext.Provider, {
@@ -352,7 +352,7 @@ const element = _createComponent$(ThemeContext.Provider, {
 
 exports[`should work with jsx client transform > should work with context providers 1`] = `
 "import { template as _template$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div data-theme=\\"dark\\">Themed Content");
+const _t$ = /*#__PURE__*/_template$("<div data-theme=\\"dark\\">Themed Content");
 const ThemeContext = {
   Provider: ({
     value,
@@ -369,7 +369,7 @@ const element = _createComponent$(ThemeContext.Provider, {
 
 exports[`should work with jsx client transform > should work with custom hooks in components 1`] = `
 "import { template as _template$, patchAttr as _patchAttr$, memoEffect as _memoEffect$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div>Hook Content");
+const _t$ = /*#__PURE__*/_template$("<div>Hook Content");
 const useCustomHook = () => ({
   value: 'custom'
 });
@@ -378,15 +378,15 @@ const Component = () => {
     value
   } = useCustomHook();
   return (() => {
-    const _root$ = _t$();
+    const _el$ = _t$();
     _memoEffect$(_p$ => {
       let _v$ = value;
-      _v$ !== _p$.a0 && _patchAttr$(_root$, "data-hook", _p$.a0, _p$.a0 = _v$);
+      _v$ !== _p$.a0 && _patchAttr$(_el$, "data-hook", _p$.a0, _p$.a0 = _v$);
       return _p$;
     }, {
       a0: undefined
     });
-    return _root$;
+    return _el$;
   })();
 };
 const element = _createComponent$(Component, {});"
@@ -394,14 +394,14 @@ const element = _createComponent$(Component, {});"
 
 exports[`should work with jsx client transform > should work with dynamic class names 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div class=\\"active\\">Dynamic Class");
+const _t$ = /*#__PURE__*/_template$("<div class=\\"active\\">Dynamic Class");
 const isActive = true;
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > should work with dynamic style transform to inline style 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div style=\\"color:red;font-size:16px\\">Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div style=\\"color:red;font-size:16px\\">Hello, World!");
 const color = "red";
 const style = {
   color,
@@ -412,15 +412,15 @@ const element = _t$();"
 
 exports[`should work with jsx client transform > should work with dynamic styles 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div style=\\"color:red;font-size:16px\\">Dynamic Style");
+const _t$ = /*#__PURE__*/_template$("<div style=\\"color:red;font-size:16px\\">Dynamic Style");
 const color = 'red';
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > should work with error boundaries 1`] = `
 "import { template as _template$, createComponent as _createComponent$ } from "essor";
-const _t$2 = _template$("<div>Protected Content");
-const _t$ = _template$("<div>Error occurred!");
+const _t$ = /*#__PURE__*/_template$("<div>Error occurred!");
+const _t$2 = /*#__PURE__*/_template$("<div>Protected Content");
 const ErrorBoundary = __props => {
   try {
     return __props.children;
@@ -437,16 +437,16 @@ const element = _createComponent$(ErrorBoundary, {
 
 exports[`should work with jsx client transform > should work with error boundaries2 1`] = `
 "import { template as _template$, child as _child$, next as _next$, insert as _insert$, createComponent as _createComponent$ } from "essor";
-const _t$3 = _template$("<div>Error occurred!");
-const _t$2 = _template$("<div>Protected Content");
-const _t$ = _template$("<div data-error-boundary=\\"true\\"><!><!>");
+const _t$ = /*#__PURE__*/_template$("<div data-error-boundary=\\"true\\"><!><!>");
+const _t$2 = /*#__PURE__*/_template$("<div>Protected Content");
+const _t$3 = /*#__PURE__*/_template$("<div>Error occurred!");
 const ErrorBoundary = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
   const _n$2 = _next$(_n$, 1);
-  _insert$(_root$, () => __props.children, _n$);
-  _insert$(_root$, () => __props.fallback, _n$2);
-  return _root$;
+  _insert$(_el$, () => __props.children, _n$);
+  _insert$(_el$, () => __props.fallback, _n$2);
+  return _el$;
 })();
 const element = _createComponent$(ErrorBoundary, {
   get fallback() {
@@ -460,12 +460,12 @@ const element = _createComponent$(ErrorBoundary, {
 
 exports[`should work with jsx client transform > should work with event handlers 1`] = `
 "import { template as _template$, delegateEvents as _delegateEvents$ } from "essor";
-const _t$ = _template$("<button>Click me");
+const _t$ = /*#__PURE__*/_template$("<button>Click me");
 const handleClick = () => console.log('clicked');
 const element = (() => {
-  const _root$ = _t$();
-  _root$["_$click"] = handleClick;
-  return _root$;
+  const _el$ = _t$();
+  _el$["_$click"] = handleClick;
+  return _el$;
 })();
 _delegateEvents$(["click"]);"
 `;
@@ -483,13 +483,13 @@ const element = _createComponent$(ForwardRefComponent, {
 
 exports[`should work with jsx client transform > should work with forwardRef components 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div>");
+const _t$ = /*#__PURE__*/_template$("<div>");
 const ForwardRefComponent = (__props, ref) => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  (_r$ => typeof _r$ === "function" ? _r$(_root$) : _r$.value = _root$)(ref);
-  _insert$(_root$, () => __props.children, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  (_r$ => typeof _r$ === "function" ? _r$(_el$) : _r$.value = _el$)(ref);
+  _insert$(_el$, () => __props.children, _n$);
+  return _el$;
 })();
 const element = _createComponent$(ForwardRefComponent, {
   get children() {
@@ -500,16 +500,16 @@ const element = _createComponent$(ForwardRefComponent, {
 
 exports[`should work with jsx client transform > should work with fragments and keys and values 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, Fragment as _Fragment$, createComponent as _createComponent$ } from "essor";
-const _t$3 = _template$("<div key=\\"2\\">Second");
-const _t$2 = _template$("<div key=\\"1\\">First");
-const _t$ = _template$("<div>");
+const _t$ = /*#__PURE__*/_template$("<div>");
+const _t$2 = /*#__PURE__*/_template$("<div key=\\"1\\">First");
+const _t$3 = /*#__PURE__*/_template$("<div key=\\"2\\">Second");
 const val = 'test';
 const Children = __props => {
   return (() => {
-    const _root$ = _t$();
-    const _n$ = _child$(_root$);
-    _insert$(_root$, () => __props.children, _n$);
-    return _root$;
+    const _el$ = _t$();
+    const _n$ = _child$(_el$);
+    _insert$(_el$, () => __props.children, _n$);
+    return _el$;
   })();
 };
 const element = _createComponent$(_Fragment$, {
@@ -521,14 +521,14 @@ const element = _createComponent$(_Fragment$, {
 
 exports[`should work with jsx client transform > should work with head management 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$ } from "essor";
-const _t$3 = _template$("<meta name=\\"description\\" content=\\"Page description\\" />");
-const _t$2 = _template$("<title>Page Title");
-const _t$ = _template$("<head>");
+const _t$ = /*#__PURE__*/_template$("<head>");
+const _t$2 = /*#__PURE__*/_template$("<title>Page Title");
+const _t$3 = /*#__PURE__*/_template$("<meta name=\\"description\\" content=\\"Page description\\" />");
 const Head = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, () => __props.children, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, () => __props.children, _n$);
+  return _el$;
 })();
 const element = _createComponent$(Head, {
   get children() {
@@ -539,12 +539,12 @@ const element = _createComponent$(Head, {
 
 exports[`should work with jsx client transform > should work with lazy components 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div data-lazy=\\"true\\">");
+const _t$ = /*#__PURE__*/_template$("<div data-lazy=\\"true\\">");
 const LazyComponent = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, () => __props.children, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, () => __props.children, _n$);
+  return _el$;
 })();
 LazyComponent._lazy = true;
 const element = _createComponent$(LazyComponent, {
@@ -556,36 +556,36 @@ const element = _createComponent$(LazyComponent, {
 
 exports[`should work with jsx client transform > should work with list rendering 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$, For as _For$ } from "essor";
-const _t$2 = _template$("<li>");
-const _t$ = _template$("<ul>");
+const _t$ = /*#__PURE__*/_template$("<ul>");
+const _t$2 = /*#__PURE__*/_template$("<li>");
 const items = ['Item 1', 'Item 2', 'Item 3'];
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, _createComponent$(_For$, {
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, _createComponent$(_For$, {
     get each() {
       return items;
     },
     children: (item, index) => (() => {
-      const _root$2 = _t$2();
-      const _n$2 = _child$(_root$2);
-      _insert$(_root$2, () => item, _n$2);
-      return _root$2;
+      const _el$2 = _t$2();
+      const _n$2 = _child$(_el$2);
+      _insert$(_el$2, () => item, _n$2);
+      return _el$2;
     })(),
     key: (item, index) => index
   }), _n$);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > should work with memo and custom comparison 1`] = `
 "import { template as _template$, nthChild as _nthChild$, insert as _insert$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div>Memo: <!>");
+const _t$ = /*#__PURE__*/_template$("<div>Memo: <!>");
 const MemoComponent = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _nthChild$(_root$, 1);
-  _insert$(_root$, () => __props.value, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _nthChild$(_el$, 1);
+  _insert$(_el$, () => __props.value, _n$);
+  return _el$;
 })();
 MemoComponent._memo = true;
 MemoComponent._compare = (prev, next) => prev.value === next.value;
@@ -596,7 +596,7 @@ const element = _createComponent$(MemoComponent, {
 
 exports[`should work with jsx client transform > should work with multiple contexts 1`] = `
 "import { template as _template$, createComponent as _createComponent$ } from "essor";
-const _t$ = _template$("<div data-theme=\\"dark\\" data-user=\\"John\\">Nested Context Content");
+const _t$ = /*#__PURE__*/_template$("<div data-theme=\\"dark\\" data-user=\\"John\\">Nested Context Content");
 const ThemeContext = {
   Provider: ({
     value,
@@ -651,62 +651,62 @@ const element = _createComponent$(ThemeContext.Provider, {
 
 exports[`should work with jsx client transform > should work with multiple event handlers 1`] = `
 "import { template as _template$, addEventListener as _addEventListener$, delegateEvents as _delegateEvents$ } from "essor";
-const _t$ = _template$("<div>Multiple Events");
+const _t$ = /*#__PURE__*/_template$("<div>Multiple Events");
 const element = (() => {
-  const _root$ = _t$();
-  _root$["_$click"] = () => console.log('clicked');
-  _addEventListener$(_root$, "mouseenter", () => console.log('mouse enter'));
-  _addEventListener$(_root$, "mouseleave", () => console.log('mouse leave'));
-  return _root$;
+  const _el$ = _t$();
+  _el$["_$click"] = () => console.log('clicked');
+  _addEventListener$(_el$, "mouseenter", () => console.log('mouse enter'));
+  _addEventListener$(_el$, "mouseleave", () => console.log('mouse leave'));
+  return _el$;
 })();
 _delegateEvents$(["click"]);"
 `;
 
 exports[`should work with jsx client transform > should work with nested components and props 1`] = `
 "import { template as _template$, nthChild as _nthChild$, next as _next$, insert as _insert$, child as _child$, createComponent as _createComponent$ } from "essor";
-const _t$2 = _template$("<div><!><!>");
-const _t$ = _template$("<div>Name: <!>, Age: <!>");
+const _t$ = /*#__PURE__*/_template$("<div>Name: <!>, Age: <!>");
+const _t$2 = /*#__PURE__*/_template$("<div><!><!>");
 const Child = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _nthChild$(_root$, 1);
+  const _el$ = _t$();
+  const _n$ = _nthChild$(_el$, 1);
   const _n$2 = _next$(_n$, 2);
-  _insert$(_root$, () => __props.name, _n$);
-  _insert$(_root$, () => __props.age, _n$2);
-  return _root$;
+  _insert$(_el$, () => __props.name, _n$);
+  _insert$(_el$, () => __props.age, _n$2);
+  return _el$;
 })();
 const Parent = () => (() => {
-  const _root$2 = _t$2();
-  const _n$3 = _child$(_root$2);
+  const _el$2 = _t$2();
+  const _n$3 = _child$(_el$2);
   const _n$4 = _next$(_n$3, 1);
-  _insert$(_root$2, _createComponent$(Child, {
+  _insert$(_el$2, _createComponent$(Child, {
     name: "John",
     age: 25
   }), _n$3);
-  _insert$(_root$2, _createComponent$(Child, {
+  _insert$(_el$2, _createComponent$(Child, {
     name: "Jane",
     age: 23
   }), _n$4);
-  return _root$2;
+  return _el$2;
 })();"
 `;
 
 exports[`should work with jsx client transform > should work with portal components 1`] = `
 "import { template as _template$, child as _child$, patchAttr as _patchAttr$, memoEffect as _memoEffect$, insert as _insert$, createComponent as _createComponent$, Portal as _Portal$ } from "essor";
-const _t$2 = _template$("<div>Modal Content");
-const _t$ = _template$("<div>");
+const _t$ = /*#__PURE__*/_template$("<div>");
+const _t$2 = /*#__PURE__*/_template$("<div>Modal Content");
 const Portal = __props => {
   return (() => {
-    const _root$ = _t$();
-    const _n$ = _child$(_root$);
+    const _el$ = _t$();
+    const _n$ = _child$(_el$);
     _memoEffect$(_p$ => {
       let _v$ = __props.target;
-      _v$ !== _p$.a0 && _patchAttr$(_root$, "data-portal-target", _p$.a0, _p$.a0 = _v$);
+      _v$ !== _p$.a0 && _patchAttr$(_el$, "data-portal-target", _p$.a0, _p$.a0 = _v$);
       return _p$;
     }, {
       a0: undefined
     });
-    _insert$(_root$, () => __props.children, _n$);
-    return _root$;
+    _insert$(_el$, () => __props.children, _n$);
+    return _el$;
   })();
 };
 const element = _createComponent$(_Portal$, {
@@ -719,21 +719,21 @@ const element = _createComponent$(_Portal$, {
 
 exports[`should work with jsx client transform > should work with portals and ref forwarding 1`] = `
 "import { template as _template$, child as _child$, patchAttr as _patchAttr$, memoEffect as _memoEffect$, insert as _insert$, createComponent as _createComponent$, Portal as _Portal$ } from "essor";
-const _t$2 = _template$("<div>Modal Content with Ref");
-const _t$ = _template$("<div>");
+const _t$ = /*#__PURE__*/_template$("<div>");
+const _t$2 = /*#__PURE__*/_template$("<div>Modal Content with Ref");
 const Portal = (__props, ref) => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  (_r$ => typeof _r$ === "function" ? _r$(_root$) : _r$.value = _root$)(ref);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  (_r$ => typeof _r$ === "function" ? _r$(_el$) : _r$.value = _el$)(ref);
   _memoEffect$(_p$ => {
     let _v$ = __props.target;
-    _v$ !== _p$.a0 && _patchAttr$(_root$, "data-portal-target", _p$.a0, _p$.a0 = _v$);
+    _v$ !== _p$.a0 && _patchAttr$(_el$, "data-portal-target", _p$.a0, _p$.a0 = _v$);
     return _p$;
   }, {
     a0: undefined
   });
-  _insert$(_root$, () => __props.children, _n$);
-  return _root$;
+  _insert$(_el$, () => __props.children, _n$);
+  return _el$;
 })();
 const ref = useRef();
 const element = _createComponent$(_Portal$, {
@@ -749,32 +749,32 @@ const element = _createComponent$(_Portal$, {
 
 exports[`should work with jsx client transform > should work with refs 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div>Reference Element");
+const _t$ = /*#__PURE__*/_template$("<div>Reference Element");
 const myRef = {
   current: null
 };
 const element = (() => {
-  const _root$ = _t$();
-  (_r$ => typeof _r$ === "function" ? _r$(_root$) : _r$.value = _root$)(myRef);
-  return _root$;
+  const _el$ = _t$();
+  (_r$ => typeof _r$ === "function" ? _r$(_el$) : _r$.value = _el$)(myRef);
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > should work with static style transform to inline style 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div style=\\"color:red;font-size:16px\\">Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div style=\\"color:red;font-size:16px\\">Hello, World!");
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > should work with strict mode 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$ } from "essor";
-const _t$2 = _template$("<div>Strict Mode Content");
-const _t$ = _template$("<div data-strict=\\"true\\">");
+const _t$ = /*#__PURE__*/_template$("<div data-strict=\\"true\\">");
+const _t$2 = /*#__PURE__*/_template$("<div>Strict Mode Content");
 const StrictMode = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, () => __props.children, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, () => __props.children, _n$);
+  return _el$;
 })();
 const element = _createComponent$(StrictMode, {
   get children() {
@@ -785,8 +785,8 @@ const element = _createComponent$(StrictMode, {
 
 exports[`should work with jsx client transform > should work with strict mode and error boundary 1`] = `
 "import { template as _template$, createComponent as _createComponent$ } from "essor";
-const _t$2 = _template$("<div>Error occurred!");
-const _t$ = _template$("<div>Strict Mode Protected Content");
+const _t$ = /*#__PURE__*/_template$("<div>Strict Mode Protected Content");
+const _t$2 = /*#__PURE__*/_template$("<div>Error occurred!");
 const element = _createComponent$(StrictMode, {
   get children() {
     return [_createComponent$(ErrorBoundary, {
@@ -803,9 +803,9 @@ const element = _createComponent$(StrictMode, {
 
 exports[`should work with jsx client transform > should work with suspense and error boundary combination 1`] = `
 "import { template as _template$, createComponent as _createComponent$, Suspense as _Suspense$ } from "essor";
-const _t$3 = _template$("<div>Loading...");
-const _t$2 = _template$("<div>Error occurred!");
-const _t$ = _template$("<div>Protected and Suspended Content");
+const _t$ = /*#__PURE__*/_template$("<div>Protected and Suspended Content");
+const _t$2 = /*#__PURE__*/_template$("<div>Error occurred!");
+const _t$3 = /*#__PURE__*/_template$("<div>Loading...");
 const element = _createComponent$(ErrorBoundary, {
   get fallback() {
     return _t$2();
@@ -825,13 +825,13 @@ const element = _createComponent$(ErrorBoundary, {
 
 exports[`should work with jsx client transform > should work with suspense and lazy loading 1`] = `
 "import { template as _template$, child as _child$, insert as _insert$, createComponent as _createComponent$, Suspense as _Suspense$ } from "essor";
-const _t$2 = _template$("<div>Loading...");
-const _t$ = _template$("<div data-lazy=\\"true\\">");
+const _t$ = /*#__PURE__*/_template$("<div data-lazy=\\"true\\">");
+const _t$2 = /*#__PURE__*/_template$("<div>Loading...");
 const LazyComponent = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, () => __props.children, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, () => __props.children, _n$);
+  return _el$;
 })();
 LazyComponent._lazy = true;
 const element = _createComponent$(_Suspense$, {
@@ -850,16 +850,16 @@ const element = _createComponent$(_Suspense$, {
 
 exports[`should work with jsx client transform > should work with suspense boundaries 1`] = `
 "import { template as _template$, child as _child$, next as _next$, insert as _insert$, createComponent as _createComponent$, Suspense as _Suspense$ } from "essor";
-const _t$3 = _template$("<div>Loading...");
-const _t$2 = _template$("<div>Content");
-const _t$ = _template$("<div data-suspense=\\"true\\"><!><!>");
+const _t$ = /*#__PURE__*/_template$("<div data-suspense=\\"true\\"><!><!>");
+const _t$2 = /*#__PURE__*/_template$("<div>Content");
+const _t$3 = /*#__PURE__*/_template$("<div>Loading...");
 const Suspense = __props => (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
   const _n$2 = _next$(_n$, 1);
-  _insert$(_root$, () => __props.children, _n$);
-  _insert$(_root$, () => __props.fallback, _n$2);
-  return _root$;
+  _insert$(_el$, () => __props.children, _n$);
+  _insert$(_el$, () => __props.fallback, _n$2);
+  return _el$;
 })();
 const element = _createComponent$(_Suspense$, {
   get fallback() {
@@ -887,8 +887,8 @@ const element = _createComponent$(Component, Object.assign({}, props, {
 
 exports[`should work with jsx client transform > transforms JSX element with JSX fragment 1`] = `
 "import { Fragment as _Fragment$, template as _template$, createComponent as _createComponent$ } from "essor";
-const _t$2 = _template$("<p>Paragraph 2");
-const _t$ = _template$("<p>Paragraph 1");
+const _t$ = /*#__PURE__*/_template$("<p>Paragraph 1");
+const _t$2 = /*#__PURE__*/_template$("<p>Paragraph 2");
 const element = _createComponent$(_Fragment$, {
   get children() {
     return [_t$(), _t$2()];
@@ -898,48 +898,48 @@ const element = _createComponent$(_Fragment$, {
 
 exports[`should work with jsx client transform > transforms JSX element with JSX fragment as children 1`] = `
 "import { Fragment as _Fragment$, template as _template$, child as _child$, createComponent as _createComponent$, insert as _insert$ } from "essor";
-const _t$3 = _template$("<p>Paragraph 2");
-const _t$2 = _template$("<p>Paragraph 1");
-const _t$ = _template$("<div>");
+const _t$ = /*#__PURE__*/_template$("<div>");
+const _t$2 = /*#__PURE__*/_template$("<p>Paragraph 1");
+const _t$3 = /*#__PURE__*/_template$("<p>Paragraph 2");
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
-  _insert$(_root$, _createComponent$(_Fragment$, {
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
+  _insert$(_el$, _createComponent$(_Fragment$, {
     get children() {
       return [_t$2(), _t$3()];
     }
   }), _n$);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with SVG tags 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<svg><circle cx=\\"50\\" cy=\\"50\\" r=\\"40\\" stroke=\\"black\\" stroke-width=\\"3\\" fill=\\"red\\">");
+const _t$ = /*#__PURE__*/_template$("<svg><circle cx=\\"50\\" cy=\\"50\\" r=\\"40\\" stroke=\\"black\\" stroke-width=\\"3\\" fill=\\"red\\">", true);
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with attributes 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div class=\\"myClass\\" id=\\"myId\\">Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div class=\\"myClass\\" id=\\"myId\\">Hello, World!");
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with boolean attribute 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<input disabled />");
+const _t$ = /*#__PURE__*/_template$("<input disabled />");
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with children 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div><p>Paragraph 1</p><p>Paragraph 2");
+const _t$ = /*#__PURE__*/_template$("<div><p>Paragraph 1</p><p>Paragraph 2");
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with class and style attributes 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div class=\\"myClass\\" style=\\"color:red;font-size:16px\\">Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div class=\\"myClass\\" style=\\"color:red;font-size:16px\\">Hello, World!");
 const hasClass = true;
 const style = {
   color: 'red',
@@ -950,99 +950,99 @@ const element = _t$();"
 
 exports[`should work with jsx client transform > transforms JSX element with conditional attributes 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div class=\\"myClass\\">Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div class=\\"myClass\\">Hello, World!");
 const hasClass = true;
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with function components 1`] = `
 "import { template as _template$, child as _child$, next as _next$, createComponent as _createComponent$, insert as _insert$ } from "essor";
-const _t$ = _template$("<div><!><div>");
+const _t$ = /*#__PURE__*/_template$("<div><!><div>");
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
   const _n$2 = _next$(_n$, 1);
   const _n$3 = _child$(_n$2);
-  _insert$(_root$, _createComponent$(MyComponent, {
+  _insert$(_el$, _createComponent$(MyComponent, {
     text: "Component 1"
   }), _n$);
   _insert$(_n$2, _createComponent$(MyComponent, {
     text: "Component 2"
   }), _n$3);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with null and undefined attributes 1`] = `
 "import { template as _template$, patchAttr as _patchAttr$, patchClass as _patchClass$ } from "essor";
-const _t$ = _template$("<div>Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div>Hello, World!");
 const element = (() => {
-  const _root$ = _t$();
-  _patchAttr$(_root$, "id", null);
-  _patchClass$(_root$, undefined);
-  return _root$;
+  const _el$ = _t$();
+  _patchAttr$(_el$, "id", null);
+  _patchClass$(_el$, undefined);
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with null and undefined children 1`] = `
 "import { template as _template$, child as _child$, next as _next$, insert as _insert$ } from "essor";
-const _t$ = _template$("<div><!><p>Paragraph 1</p><!><!><p>Paragraph 2");
+const _t$ = /*#__PURE__*/_template$("<div><!><p>Paragraph 1</p><!><!><p>Paragraph 2");
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
   const _n$2 = _next$(_n$, 2);
   const _n$3 = _next$(_n$2, 1);
-  _insert$(_root$, () => null, _n$);
-  _insert$(_root$, () => undefined, _n$2);
-  _insert$(_root$, () => false, _n$3);
-  return _root$;
+  _insert$(_el$, () => null, _n$);
+  _insert$(_el$, () => undefined, _n$2);
+  _insert$(_el$, () => false, _n$3);
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with null and undefined in expressions 1`] = `
 "import { template as _template$, child as _child$, next as _next$, insert as _insert$ } from "essor";
-const _t$ = _template$("<div><p><!>&#39;s Profile</p><!><p>Paragraph 2");
+const _t$ = /*#__PURE__*/_template$("<div><p><!>&#39;s Profile</p><!><p>Paragraph 2");
 const name = null;
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
   const _n$2 = _child$(_n$);
   const _n$3 = _next$(_n$, 1);
   _insert$(_n$, () => name, _n$2);
-  _insert$(_root$, () => undefined, _n$3);
-  return _root$;
+  _insert$(_el$, () => undefined, _n$3);
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with self-closing tags 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div><img src=\\"image.jpg\\" alt=\\"Image 1\\" /><img src=\\"image.jpg\\" alt=\\"Image 2\\" />");
+const _t$ = /*#__PURE__*/_template$("<div><img src=\\"image.jpg\\" alt=\\"Image 1\\" /><img src=\\"image.jpg\\" alt=\\"Image 2\\" />");
 const element = _t$();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with spread attributes 1`] = `
 "import { template as _template$, patchAttr as _patchAttr$, memoEffect as _memoEffect$ } from "essor";
-const _t$ = _template$("<div>Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div>Hello, World!");
 const props = {
   id: 'myId',
   class: 'myClass'
 };
 const element = (() => {
-  const _root$ = _t$();
+  const _el$ = _t$();
   _memoEffect$(_p$ => {
     let _v$ = props;
-    _v$ !== _p$.sp0 && _patchAttr$(_root$, "_$spread$", _p$.sp0, _p$.sp0 = _v$);
+    _v$ !== _p$.sp0 && _patchAttr$(_el$, "_$spread$", _p$.sp0, _p$.sp0 = _v$);
     return _p$;
   }, {
     sp0: undefined
   });
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms JSX element with style attribute 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div style=\\"color:red;font-size:16px\\">Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div style=\\"color:red;font-size:16px\\">Hello, World!");
 const style = {
   color: 'red',
   fontSize: '16px'
@@ -1052,44 +1052,44 @@ const element = _t$();"
 
 exports[`should work with jsx client transform > transforms client JSX element with dynamic expressions 1`] = `
 "import { template as _template$, nthChild as _nthChild$, insert as _insert$ } from "essor";
-const _t$ = _template$("<div>Hello, <!>!");
+const _t$ = /*#__PURE__*/_template$("<div>Hello, <!>!");
 const name = 'John';
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _nthChild$(_root$, 1);
-  _insert$(_root$, () => name, _n$);
-  return _root$;
+  const _el$ = _t$();
+  const _n$ = _nthChild$(_el$, 1);
+  _insert$(_el$, () => name, _n$);
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms client JSX element with multiple dynamic expressions 1`] = `
 "import { template as _template$, nthChild as _nthChild$, next as _next$, child as _child$, insert as _insert$ } from "essor";
-const _t$ = _template$("<div>Hello, <!>!<p><!>&#39;s Profile<span><!> is a developer.<!> is a designer.");
+const _t$ = /*#__PURE__*/_template$("<div>Hello, <!>!<p><!>&#39;s Profile<span><!> is a developer.<!> is a designer.");
 const name = 'John';
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _nthChild$(_root$, 1);
+  const _el$ = _t$();
+  const _n$ = _nthChild$(_el$, 1);
   const _n$2 = _next$(_n$, 2);
   const _n$3 = _child$(_n$2);
   const _n$4 = _next$(_n$3, 2);
   const _n$5 = _child$(_n$4);
   const _n$6 = _next$(_n$5, 2);
-  _insert$(_root$, () => name, _n$);
+  _insert$(_el$, () => name, _n$);
   _insert$(_n$2, () => name, _n$3);
   _insert$(_n$4, () => name, _n$5);
   _insert$(_n$4, () => name, _n$6);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms client JSX element with nested expressions and children 1`] = `
 "import { template as _template$, child as _child$, next as _next$, insert as _insert$, nthChild as _nthChild$, patchAttr as _patchAttr$, memoEffect as _memoEffect$ } from "essor";
-const _t$2 = _template$("<li>Item <!>");
-const _t$ = _template$("<div><p><!>&#39;s Profile</p><ul>");
+const _t$ = /*#__PURE__*/_template$("<div><p><!>&#39;s Profile</p><ul>");
+const _t$2 = /*#__PURE__*/_template$("<li>Item <!>");
 const name = 'John';
 const element = (() => {
-  const _root$ = _t$();
-  const _n$ = _child$(_root$);
+  const _el$ = _t$();
+  const _n$ = _child$(_el$);
   const _n$2 = _child$(_n$);
   const _n$3 = _next$(_n$, 1);
   const _n$4 = _child$(_n$3);
@@ -1097,24 +1097,24 @@ const element = (() => {
   _insert$(_n$3, () => Array.from({
     length: 3
   }, (_, i) => (() => {
-    const _root$2 = _t$2();
-    const _n$5 = _nthChild$(_root$2, 1);
+    const _el$2 = _t$2();
+    const _n$5 = _nthChild$(_el$2, 1);
     _memoEffect$(_p$ => {
       let _v$ = i;
-      _v$ !== _p$.a0 && _patchAttr$(_root$2, "key", _p$.a0, _p$.a0 = _v$);
+      _v$ !== _p$.a0 && _patchAttr$(_el$2, "key", _p$.a0, _p$.a0 = _v$);
       return _p$;
     }, {
       a0: undefined
     });
-    _insert$(_root$2, () => i + 1, _n$5);
-    return _root$2;
+    _insert$(_el$2, () => i + 1, _n$5);
+    return _el$2;
   })()), _n$4);
-  return _root$;
+  return _el$;
 })();"
 `;
 
 exports[`should work with jsx client transform > transforms simple JSX element 1`] = `
 "import { template as _template$ } from "essor";
-const _t$ = _template$("<div>Hello, World!");
+const _t$ = /*#__PURE__*/_template$("<div>Hello, World!");
 const element = _t$();"
 `;

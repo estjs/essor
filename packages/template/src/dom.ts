@@ -2,18 +2,63 @@ import { coerceArray, error, isFunction, isObject, warn } from '@estjs/shared';
 import { effect } from '@estjs/signals';
 import { isComponent } from './component';
 import { type Scope, getActiveScope, onCleanup, runWithScope } from './scope';
-import {
-  claimHydrationNode,
-  claimHydratedNodes,
-  hasActiveHydrationRange,
-  isHydrationNodeClaimed,
-  isHydrating,
-  isNodeHydrated,
-  runWithHydrationRange,
-  runWithoutHydration,
-} from './hydration';
 import { reconcileArrays } from './reconcile';
 import type { AnyNode } from './types';
+
+export interface HydrationOperations {
+  isHydrating(): boolean;
+  claimHydrationNode(node: Node): Node;
+  claimHydratedNodes(parent: Node, nodes: Node[], before?: Node | null): Node[] | null;
+  hasActiveHydrationRange(): boolean;
+  isHydrationNodeClaimed(node: Node): boolean;
+  isNodeHydrated(node: Node): boolean;
+  runWithHydrationRange(
+    parent: Node,
+    before: Node | undefined,
+    start: Comment,
+    update: () => void,
+    onMismatch?: () => void,
+  ): void;
+  runWithoutHydration(fn: () => void): void;
+}
+
+let hydrationOps: HydrationOperations | null = null;
+
+export function registerHydrationOperations(ops: HydrationOperations): void {
+  hydrationOps = ops;
+}
+
+const isHydrating = (): boolean => (hydrationOps ? hydrationOps.isHydrating() : false);
+const claimHydrationNode = (node: Node): Node =>
+  hydrationOps ? hydrationOps.claimHydrationNode(node) : node;
+const claimHydratedNodes = (parent: Node, nodes: Node[], before?: Node | null): Node[] | null =>
+  hydrationOps ? hydrationOps.claimHydratedNodes(parent, nodes, before) : null;
+const hasActiveHydrationRange = (): boolean =>
+  hydrationOps ? hydrationOps.hasActiveHydrationRange() : false;
+const isHydrationNodeClaimed = (node: Node): boolean =>
+  hydrationOps ? hydrationOps.isHydrationNodeClaimed(node) : false;
+const isNodeHydrated = (node: Node): boolean =>
+  hydrationOps ? hydrationOps.isNodeHydrated(node) : false;
+const runWithHydrationRange = (
+  parent: Node,
+  before: Node | undefined,
+  start: Comment,
+  update: () => void,
+  onMismatch?: () => void,
+): void => {
+  if (hydrationOps) {
+    hydrationOps.runWithHydrationRange(parent, before, start, update, onMismatch);
+  } else {
+    update();
+  }
+};
+const runWithoutHydration = (fn: () => void): void => {
+  if (hydrationOps) {
+    hydrationOps.runWithoutHydration(fn);
+  } else {
+    fn();
+  }
+};
 
 // Preserve fragment ordering without detaching an already-connected SSR node.
 const hydrationFragmentPlaceholders = new WeakMap<Comment, Node>();
@@ -368,7 +413,7 @@ export function insert(
   });
 
   onCleanup(() => {
-    effectRunner.stop();
+    effectRunner.effect.stop();
     for (const node of renderedNodes) removeNode(node);
     renderedNodes.length = 0;
     // Release scope reference so GC can reclaim the ancestor scope chain
@@ -420,7 +465,7 @@ export function insertTextContent(parent: Element, valueFactory: unknown): Text 
   });
 
   onCleanup(() => {
-    effectRunner.stop();
+    effectRunner.effect.stop();
     if (textNode.parentNode === parent) textNode.remove();
   });
 

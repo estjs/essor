@@ -9,9 +9,11 @@ export {
   generateUniqueId,
   isBrowser,
   cacheStringFunction,
+  IfAny,
+  def,
+  toRawType,
   EMPTY_OBJ,
   EMPTY_ARR,
-  getGlobalThis,
 } from './base';
 
 export {
@@ -39,10 +41,11 @@ export {
   isBigint,
   isDate,
   isRegExp,
+  isIntegerKey,
   type StringNumber,
 } from './is';
 
-export { camelCase, kebabCase, capitalize, startsWith } from './string';
+export { camelCase, kebabCase, capitalize, startsWith, endsWith } from './string';
 
 export { warn, info, error } from './logger';
 
@@ -59,6 +62,7 @@ export {
   SPREAD_NAME,
 } from './dom';
 export {
+  makeMap,
   isKnownSvgAttr,
   isKnownHtmlAttr,
   isSSRSafeAttrName,
@@ -77,7 +81,7 @@ export {
   isHtmlFormElement,
   isTextNode,
   isNode,
-} from './dom-types';
+} from './domTypes';
 
 // Normalization utilities
 export {
@@ -89,3 +93,12 @@ export {
   type StyleValue,
   type ClassValue,
 } from './normalize';
+export {
+  PROTOCOL_VERSION,
+  ANCHOR_OPEN,
+  ANCHOR_END,
+  ANCHOR_CLOSE,
+  DELEGATED_SLOT_PREFIX,
+  SLOT_OPEN,
+  SLOT_CLOSE,
+} from './constants';

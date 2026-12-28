@@ -10,12 +10,11 @@ export default defineConfig({
   sourcemap: false,
   clean: true,
   format: ['cjs', 'esm'],
-  target: 'es2016',
+  target: 'es2020',
   dts: true,
   shims: true,
   minify: !isDev,
   treeshake: true,
-  external: ['@babel/core'],
   noExternal: ['@estjs/shared'],
   tsconfig: './tsconfig.json',
   define: {
