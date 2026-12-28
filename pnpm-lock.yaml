@@ -642,7 +642,7 @@ importers:
         version: link:../template
       csstype:
         specifier: ^3.2.3
-        version: 3.2.3
+        version: 3.2.4
 
   packages/server:
     dependencies:
@@ -3552,8 +3552,8 @@ packages:
     engines: {node: '>=4'}
     hasBin: true
 
-  csstype@3.2.3:
-    resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
+  csstype@3.2.4:
+    resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
   data-urls@8.0.0:
     resolution: {integrity: sha512-JQUCCK+/CAGbGGx618PlFZMXH81Jtj7t73CHv9dd/zVWvxgGT2zLFRjnKb+Ng46GIwcy+f7f88qd4duqllK+WQ==}
@@ -8051,7 +8051,7 @@ snapshots:
       '@vue/reactivity': 3.6.0-rc.14
       '@vue/runtime-core': 3.6.0-rc.14
       '@vue/shared': 3.6.0-rc.14
-      csstype: 3.2.3
+      csstype: 3.2.4
 
   '@vue/runtime-vapor@3.6.0-rc.14(@vue/runtime-dom@3.6.0-rc.14)':
     dependencies:
@@ -8486,7 +8486,7 @@ snapshots:
 
   cssesc@3.0.0: {}
 
-  csstype@3.2.3: {}
+  csstype@3.2.4: {}
 
   data-urls@8.0.0:
     dependencies:
@@ -9040,7 +9040,7 @@ snapshots:
       '@estjs/server': 0.0.17-beta.5
       '@estjs/signals': 0.0.17-beta.5
       '@estjs/template': 0.0.17-beta.5
-      csstype: 3.2.3
+      csstype: 3.2.4
 
   estraverse@4.3.0: {}
 
@@ -10792,7 +10792,7 @@ snapshots:
 
   solid-js@1.9.17:
     dependencies:
-      csstype: 3.2.3
+      csstype: 3.2.4
       seroval: 1.6.12
       seroval-plugins: 1.6.12(seroval@1.6.12)
 
