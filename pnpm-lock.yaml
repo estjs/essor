@@ -373,7 +373,7 @@ importers:
     devDependencies:
       '@rspack/cli':
         specifier: ^2.2.9
-        version: 2.2.9(@rspack/core@2.2.9)(@rspack/dev-server@2.2.2(@rspack/core@2.2.9))
+        version: 2.4.0(@rspack/core@2.2.9)(@rspack/dev-server@2.2.2(@rspack/core@2.2.9))
       '@rspack/core':
         specifier: ^2.2.9
         version: 2.2.9
@@ -723,7 +723,7 @@ importers:
     devDependencies:
       '@rspack/cli':
         specifier: ^2.2.9
-        version: 2.2.9(@rspack/core@2.2.9)(@rspack/dev-server@2.2.2(@rspack/core@2.2.9))
+        version: 2.4.0(@rspack/core@2.2.9)(@rspack/dev-server@2.2.2(@rspack/core@2.2.9))
       '@rspack/core':
         specifier: ^2.2.9
         version: 2.2.9
@@ -2572,11 +2572,11 @@ packages:
   '@rspack/binding@2.2.9':
     resolution: {integrity: sha512-Y8wDJoRo8n0KXDGq6J3KGVekkUQcOcUHSppMHoJv8JLbNBEsyaaKiDx4ljNTGEDtTON0CRbMEWbSiLRe+bJxOQ==}
 
-  '@rspack/cli@2.2.9':
-    resolution: {integrity: sha512-oaFot9B5oensD70w2ikkVRugqpXlAOUYu034JMFsAIrwurEHnoYcUJo+nw06M3Fv4Tx48QCcO7bBh0ynDiDKtw==}
+  '@rspack/cli@2.4.0':
+    resolution: {integrity: sha512-mzl/DqC96fx/NBCaahQD90DHOrV2i8zbSt+p73WAVeqwWKbkPFQEOJsYHDsNRCzsPTgo9DyJlFSCSvEYmXoPOQ==}
     hasBin: true
     peerDependencies:
-      '@rspack/core': ^2.0.0-0
+      '@rspack/core': ^2.4.0-0
       '@rspack/dev-server': ^2.0.0-0
     peerDependenciesMeta:
       '@rspack/dev-server':
@@ -7378,7 +7378,7 @@ snapshots:
       '@rspack/binding-win32-ia32-msvc': 2.2.9
       '@rspack/binding-win32-x64-msvc': 2.2.9
 
-  '@rspack/cli@2.2.9(@rspack/core@2.2.9)(@rspack/dev-server@2.2.2(@rspack/core@2.2.9))':
+  '@rspack/cli@2.4.0(@rspack/core@2.2.9)(@rspack/dev-server@2.2.2(@rspack/core@2.2.9))':
     dependencies:
       '@rspack/core': 2.2.9
     optionalDependencies:
