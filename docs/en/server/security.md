@@ -7,7 +7,7 @@ Essor's server renderer escapes untrusted output **by default**. This page docum
 During SSR, **plain strings are never trusted**. Every bare string that reaches the output — whether returned from a hand-written component, passed as a `{expr}` child, used as a `Suspense`/`For` fallback, or forwarded through `props.children` — is HTML-escaped:
 
 ```typescript
-import { renderToString } from '@estjs/server';
+import { renderToString } from 'essor/server';
 
 // A hand-written component returning raw markup as a plain string:
 const Widget = () => '<b>hi</b>';
@@ -43,7 +43,7 @@ Because the brand is a `WeakSet` membership on an object, a plain string can nev
 `unsafeHTML()` explicitly marks a string as trusted raw HTML:
 
 ```typescript
-import { renderToString, unsafeHTML } from '@estjs/server';
+import { renderToString, unsafeHTML } from 'essor/server';
 
 const Widget = () => unsafeHTML('<b>hi</b>');
 
@@ -69,14 +69,14 @@ Use `unsafeHTML()` only for markup you generated or vetted yourself — e.g. out
 `createSSRComponent(Component, props)` renders a component subtree and returns a **branded SSR node** — already-safe HTML that can cross further component boundaries without double-escaping. `String()` converts it to the final HTML:
 
 ```typescript
-import { createSSRComponent } from '@estjs/server';
+import { createSSRComponent } from 'essor/server';
 
 const html = String(createSSRComponent(Header, {}));
 ```
 
 ## Migration note (0.0.18)
 
-Before 0.0.18, hand-written components could return raw HTML strings and they were emitted verbatim. Since 0.0.18 those strings are escaped by default. If you relied on the old behavior, wrap the trusted markup in `unsafeHTML()`. See the [migration guide](/en/guide/migration) for details.
+Before 0.0.18, hand-written components could return raw HTML strings and they were emitted verbatim. Since 0.0.18 those strings are escaped by default. If you relied on the old behavior, wrap the trusted markup in `unsafeHTML()`.
 
 ## Summary
 

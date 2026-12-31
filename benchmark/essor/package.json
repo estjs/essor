@@ -1,0 +1,22 @@
+{
+  "name": "js-framework-benchmark-essor-keyed",
+  "private": true,
+  "type": "module",
+  "js-framework-benchmark": {
+    "frameworkVersionFromPackage": "essor",
+    "frameworkHomeURL": "https://github.com/estjs/essor",
+    "repoURL": "https://github.com/estjs/essor",
+    "language": "JavaScript",
+    "customURL": "/dist"
+  },
+  "scripts": {
+    "build-prod": "vite build"
+  },
+  "dependencies": {
+    "essor": "workspace:*"
+  },
+  "devDependencies": {
+    "unplugin-essor": "workspace:*",
+    "vite": "8.3.5"
+  }
+}

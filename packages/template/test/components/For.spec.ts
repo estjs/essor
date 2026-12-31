@@ -1,8 +1,14 @@
 import { effect, signal } from '@estjs/signals';
-import { For } from '../../src/components/For';
+import { For, isFor } from '../../src/components/For';
 import { createComponent } from '../../src/component';
-import { onCleanup as onCleanupFromTestScope } from '../../src/scope';
-import { inject, provide } from '../../src/provide';
+import {
+  createScope,
+  disposeScope,
+  inject,
+  onCleanup as onCleanupFromTestScope,
+  provide,
+  runWithScope,
+} from '../../src/scope';
 import { mount, resetEnvironment, unmount } from '../test-utils';
 import type { Scope } from '../../src/scope';
 
@@ -72,9 +78,9 @@ describe('for component', () => {
           key: (item) => item.id,
           children: (item) => {
             const head = document.createElement('span');
-            head.textContent = `${item.label}h`;
+            head.textContent = `${item().label}h`;
             const tail = document.createElement('span');
-            tail.textContent = `${item.label}t`;
+            tail.textContent = `${item().label}t`;
             return [head, tail];
           },
         }),
@@ -119,7 +125,7 @@ describe('for component', () => {
           },
           children: (item) => {
             const div = document.createElement('div');
-            div.textContent = item.label;
+            div.textContent = item().label;
             return div;
           },
         }),
@@ -158,7 +164,7 @@ describe('for component', () => {
           key: (item) => item.id,
           children: (item) => {
             const div = document.createElement('div');
-            div.textContent = item.label;
+            div.textContent = item().label;
             return div;
           },
         }),
@@ -173,12 +179,8 @@ describe('for component', () => {
   });
 
   it('refreshes row content when key is stable but item object changes', async () => {
-    // With keyed reconciliation, the same key == same logical row, so the
-    // DOM node and its owning scope are preserved across updates. Row
-    // content updates happen via reactive bindings inside renderFn —
-    // here an `effect()` that reads `item.label` from the latest entry.
     const $items = signal([{ id: 'x', label: 'old' }]);
-    let latestItem = $items.value[0];
+    const latestItem = $items.value[0];
 
     scope = mount(
       () =>
@@ -187,11 +189,8 @@ describe('for component', () => {
           key: (item) => item.id,
           children: (item) => {
             const div = document.createElement('div');
-            // Track the latest item reference; the effect pulls from it
-            // so label changes flow into the DOM without re-rendering.
-            latestItem = item;
             effect(() => {
-              div.textContent = latestItem.label;
+              div.textContent = item().label;
             });
             return div;
           },
@@ -209,8 +208,9 @@ describe('for component', () => {
     expect(container.textContent).toBe('new');
   });
 
-  it('recreates keyed rows when the key stays stable but the item identity changes', async () => {
+  it('updates keyed rows in place when the key stays stable and item identity changes', async () => {
     const $items = signal([{ id: 'x', label: 'old' }]);
+    let mounts = 0;
 
     scope = mount(
       () =>
@@ -218,9 +218,10 @@ describe('for component', () => {
           each: $items,
           key: (item) => item.id,
           children: (item) => {
+            mounts++;
             const div = document.createElement('div');
             effect(() => {
-              div.textContent = item.label;
+              div.textContent = item().label;
             });
             return div;
           },
@@ -228,19 +229,21 @@ describe('for component', () => {
       container,
     );
 
-    await Promise.resolve();
+    const firstNode = container.firstElementChild;
     expect(container.textContent).toBe('old');
+    expect(mounts).toBe(1);
 
     $items.value = [{ id: 'x', label: 'new' }];
     await Promise.resolve();
 
     expect(container.textContent).toBe('new');
+    expect(container.firstElementChild).toBe(firstNode);
+    expect(mounts).toBe(1);
   });
 
   it('refreshes multi-node row content when key is stable but item object changes', async () => {
-    // Same contract as the single-node case: reuse nodes, update via effect.
     const $items = signal([{ id: 'x', label: 'old' }]);
-    let latestItem = $items.value[0];
+    const latestItem = $items.value[0];
 
     scope = mount(
       () =>
@@ -250,10 +253,10 @@ describe('for component', () => {
           children: (item) => {
             const head = document.createElement('span');
             const tail = document.createElement('span');
-            latestItem = item;
             effect(() => {
-              head.textContent = `${latestItem.label}-head`;
-              tail.textContent = `${latestItem.label}-tail`;
+              const current = item();
+              head.textContent = `${current.label}-head`;
+              tail.textContent = `${current.label}-tail`;
             });
             return [head, tail];
           },
@@ -364,14 +367,16 @@ describe('for component', () => {
     expect(fallbackCleaned).toEqual(['empty']);
   });
 
-  it('cleans marker and item ranges on scope dispose', async () => {
+  it('disposes row effects on scope dispose', async () => {
     const $items = signal([1, 2]);
+    const cleaned: number[] = [];
 
     scope = mount(
       () =>
         For({
           each: $items,
           children: (item) => {
+            onCleanupFromTestScope(() => cleaned.push(item));
             const div = document.createElement('div');
             div.textContent = String(item);
             return div;
@@ -386,14 +391,15 @@ describe('for component', () => {
     unmount(scope);
     scope = null;
 
-    expect(container.childNodes.length).toBe(0);
+    expect(cleaned).toEqual([1, 2]);
   });
 
-  it('cleans all multi-node item ranges on scope dispose', async () => {
+  it('disposes all multi-node row scopes on scope dispose', async () => {
     const $items = signal([
       { id: 'a', label: 'A' },
       { id: 'b', label: 'B' },
     ]);
+    const cleaned: string[] = [];
 
     scope = mount(
       () =>
@@ -401,10 +407,12 @@ describe('for component', () => {
           each: () => $items.value,
           key: (item) => item.id,
           children: (item) => {
+            const id = item().id;
+            onCleanupFromTestScope(() => cleaned.push(id));
             const head = document.createElement('span');
-            head.textContent = `${item.label}h`;
+            head.textContent = `${item().label}h`;
             const tail = document.createElement('span');
-            tail.textContent = `${item.label}t`;
+            tail.textContent = `${item().label}t`;
             return [head, tail];
           },
         }),
@@ -417,7 +425,7 @@ describe('for component', () => {
     unmount(scope);
     scope = null;
 
-    expect(container.childNodes.length).toBe(0);
+    expect(cleaned).toEqual(['a', 'b']);
   });
   // it should work with reactive data object update
   it('should work with reactive data object update', async () => {
@@ -434,7 +442,7 @@ describe('for component', () => {
             const div = document.createElement('div');
             // Use effect to create a reactive binding, like compiled _insert$ does
             effect(() => {
-              div.textContent = item.label;
+              div.textContent = item().label;
             });
             return div;
           },
@@ -471,7 +479,7 @@ describe('for component', () => {
             // It creates a binding for the label property
             // _insert$ internally wraps the function in an effect
             effect(() => {
-              td.textContent = item.label;
+              td.textContent = item().label;
             });
             tr.appendChild(td);
             return tr;
@@ -507,7 +515,6 @@ describe('for component', () => {
     expect(renderCount).toBe(25);
   });
 
-  // ---------------------------------------------------------------------------
   // Component children
   //
   // The For renderer added support for rows that return a Component instance
@@ -517,7 +524,6 @@ describe('for component', () => {
   //   2. Reorder via key reuses the mounted instances (no remount) and the DOM
   //      order matches.
   //   3. Removing a row destroys the component scope so onCleanup runs.
-  // ---------------------------------------------------------------------------
   describe('component children', () => {
     it('mounts each row through Component.mount and renders DOM in order', () => {
       const items = signal([1, 2, 3]);
@@ -533,7 +539,7 @@ describe('for component', () => {
           For({
             each: items,
             key: (v) => v,
-            children: (v) => createComponent(Row, { value: v }),
+            children: (v) => createComponent(Row, { value: v() }),
           }),
         container,
       );
@@ -559,7 +565,7 @@ describe('for component', () => {
           For({
             each: items,
             key: (v) => v,
-            children: (v) => createComponent(Row, { value: v }),
+            children: (v) => createComponent(Row, { value: v() }),
           }),
         container,
       );
@@ -597,7 +603,7 @@ describe('for component', () => {
           For({
             each: items,
             key: (v) => v,
-            children: (v) => createComponent(Row, { value: v }),
+            children: (v) => createComponent(Row, { value: v() }),
           }),
         container,
       );
@@ -608,13 +614,11 @@ describe('for component', () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
   // Mixed / edge-case children
   //
   // The single-pass `mount` helper accepts arrays of arbitrary depth, mixed
   // Component + Element children, falsy short-circuits, and very large
   // reorders. These tests pin the boundaries.
-  // ---------------------------------------------------------------------------
   describe('mixed / edge-case children', () => {
     it('handles nested arrays in children() (recursive walk)', () => {
       const items = signal([1, 2]);
@@ -624,14 +628,13 @@ describe('for component', () => {
             each: items,
             key: (n) => n,
             children: (n) => {
-              // Children returns an array of [Element, Element] — a shape the
-              // babel transform produces for compound expressions.
+              const value = n();
               const a = document.createElement('span');
               a.className = 'a';
-              a.textContent = `a${n}`;
+              a.textContent = `a${value}`;
               const b = document.createElement('span');
               b.className = 'b';
-              b.textContent = `b${n}`;
+              b.textContent = `b${value}`;
               return [a, b];
             },
           }),
@@ -654,9 +657,10 @@ describe('for component', () => {
             each: items,
             key: (n) => n,
             children: (n) => {
-              if (n === 2) return null as any;
+              const value = n();
+              if (value === 2) return null as any;
               const div = document.createElement('div');
-              div.textContent = String(n);
+              div.textContent = String(value);
               return div;
             },
           }),
@@ -682,15 +686,17 @@ describe('for component', () => {
           For({
             each: items,
             key: (n) => n,
-            children: (n) =>
-              n % 2 === 0
-                ? createComponent(Row, { value: n })
+            children: (n) => {
+              const value = n();
+              return value % 2 === 0
+                ? createComponent(Row, { value })
                 : (() => {
                     const div = document.createElement('div');
                     div.className = 'el';
-                    div.textContent = `e${n}`;
+                    div.textContent = `e${value}`;
                     return div;
-                  })(),
+                  })();
+            },
           }),
         container,
       );
@@ -712,8 +718,8 @@ describe('for component', () => {
             key: (it) => it.id,
             children: (it) => {
               const div = document.createElement('div');
-              div.dataset.id = String(it.id);
-              div.textContent = it.label;
+              div.dataset.id = String(it().id);
+              div.textContent = it().label;
               return div;
             },
           }),
@@ -782,10 +788,7 @@ describe('for component', () => {
       expect(container.querySelectorAll('div').length).toBe(3);
     });
 
-    it('replaces an entry whose key matches but identity differs (re-render path)', async () => {
-      // When `key` returns the same value but the item changed by `Object.is`,
-      // the entry must be torn down and re-rendered (per the existing fast
-      // path in reconcile).
+    it('updates an entry in place whose key matches but identity differs', async () => {
       let mountCount = 0;
       const items = signal([{ id: 1, v: 'a' }]);
       scope = mount(
@@ -796,7 +799,9 @@ describe('for component', () => {
             children: (it) => {
               mountCount++;
               const div = document.createElement('div');
-              div.textContent = it.v;
+              effect(() => {
+                div.textContent = it().v;
+              });
               return div;
             },
           }),
@@ -807,8 +812,8 @@ describe('for component', () => {
 
       items.value = [{ id: 1, v: 'b' }];
       await Promise.resolve();
-      // Same key, different identity → remount.
-      expect(mountCount).toBe(2);
+      // Same key, different identity → updated in place via item().
+      expect(mountCount).toBe(1);
       expect(container.textContent).toBe('b');
     });
 
@@ -872,9 +877,10 @@ describe('for component', () => {
             each: $items,
             key: (item) => item,
             children: (item) => {
-              onCleanupFromTestScope(() => cleaned.push(item));
+              const value = item();
+              onCleanupFromTestScope(() => cleaned.push(value));
               const div = document.createElement('div');
-              div.textContent = String(item);
+              div.textContent = String(value);
               return div;
             },
           }),
@@ -894,5 +900,139 @@ describe('for component', () => {
       scope = null;
       expect(cleaned).toContain(2);
     });
+  });
+});
+
+describe('for edge paths', () => {
+  it('cleans a row scope when the row renderer throws', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    const owner = createScope(null);
+    let cleaned = 0;
+    try {
+      runWithScope(owner, () => {
+        expect(() =>
+          For({
+            each: [1],
+            children: () => {
+              onCleanupFromTestScope(() => cleaned++);
+              throw new Error('row failed');
+            },
+          }),
+        ).toThrow('row failed');
+      });
+      expect(cleaned).toBe(1);
+    } finally {
+      disposeScope(owner);
+      root.remove();
+    }
+  });
+
+  it('cleans a fallback scope when the fallback renderer throws', () => {
+    const owner = createScope(null);
+    let cleaned = 0;
+    try {
+      runWithScope(owner, () => {
+        expect(() =>
+          For({
+            each: [],
+            children: () => document.createElement('i'),
+            fallback: () => {
+              onCleanupFromTestScope(() => cleaned++);
+              throw new Error('fallback failed');
+            },
+          }),
+        ).toThrow('fallback failed');
+      });
+      expect(cleaned).toBe(1);
+    } finally {
+      disposeScope(owner);
+    }
+  });
+
+  it('recognizes the public For marker and stops updates after scope dispose', async () => {
+    const items = signal([1]);
+    const root = document.createElement('div');
+    document.body.append(root);
+    const owner = mount(
+      () => For({ each: items, children: (item) => document.createTextNode(String(item)) }),
+      root,
+    );
+
+    expect(isFor(For)).toBe(true);
+    expect(isFor({})).toBe(false);
+    unmount(owner);
+    items.value = [2];
+    await Promise.resolve();
+    expect(root.textContent).toBe('1');
+
+    root.remove();
+  });
+
+  it('tracks and cleans up DocumentFragment rows cleanly', async () => {
+    const $items = signal(['a', 'b']);
+    const root = document.createElement('div');
+    document.body.append(root);
+
+    const owner = mount(
+      () =>
+        For({
+          each: $items,
+          key: (item) => item,
+          children: (item) => {
+            const frag = document.createDocumentFragment();
+            const first = document.createElement('span');
+            first.textContent = `${item()}1`;
+            const second = document.createElement('span');
+            second.textContent = `${item()}2`;
+            frag.append(first, second);
+            return frag;
+          },
+        }),
+      root,
+    );
+
+    expect(root.textContent).toBe('a1a2b1b2');
+
+    $items.value = ['b'];
+    await Promise.resolve();
+    expect(root.textContent).toBe('b1b2');
+
+    unmount(owner);
+    root.remove();
+  });
+
+  it('mounts and destroys Component rows cleanly', async () => {
+    const $items = signal(['x', 'y']);
+    const destroyed: string[] = [];
+    const root = document.createElement('div');
+    document.body.append(root);
+
+    const Row = (props: { label: string }) => {
+      onCleanupFromTestScope(() => destroyed.push(props.label));
+      const el = document.createElement('em');
+      el.textContent = props.label;
+      return el;
+    };
+
+    const owner = mount(
+      () =>
+        For({
+          each: $items,
+          key: (item) => item,
+          children: (item) => createComponent(Row, { label: item() }),
+        }),
+      root,
+    );
+
+    expect(root.textContent).toBe('xy');
+
+    $items.value = ['y'];
+    await Promise.resolve();
+    expect(root.textContent).toBe('y');
+    expect(destroyed).toEqual(['x']);
+
+    unmount(owner);
+    root.remove();
   });
 });

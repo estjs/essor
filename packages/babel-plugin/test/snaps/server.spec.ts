@@ -15,6 +15,12 @@ describe('jsx server transform', () => {
     expect(transformCode(inputCode)).toMatchSnapshot();
   });
 
+  it('uses only essor/server for generated SSR helpers and reactive primitives', () => {
+    const output = transformCode(`const $count = 1; const view = <button>{$count}</button>;`);
+    expect(output).toContain('from "essor/server"');
+    expect(output).not.toContain('from "essor"');
+  });
+
   it('transforms JSX element with attributes', () => {
     const inputCode = `
       const element = <div id="myId" class="myClass">Hello, World!</div>;
@@ -49,30 +55,41 @@ describe('jsx server transform', () => {
     );
   });
 
+  it.each(['textContent', 'innerText'])(
+    'rejects %s on void elements instead of generating invalid SSR HTML',
+    (property) => {
+      expect(() => transformCode(`const element = <input ${property}={value} />;`)).toThrow(
+        /Void <input> elements cannot render textContent or innerText/i,
+      );
+    },
+  );
+
   it.each(['style', 'script'])(
     'preserves static <%s> raw text without HTML entity rewriting',
     (tag) => {
       const output = transformCode(`const element = <${tag}>{'a&b < c'}</${tag}>;`);
 
-      expect(output).toContain(`["<${tag}>a&b < c</${tag}>"]`);
+      expect(output).toContain(`["<${tag} data-hk=\\"", "\\">a&b < c</${tag}>"]`);
       expect(output).not.toContain('a&amp;b &lt; c');
     },
   );
 
   it('duplicates a static leading textarea LF for parser round-trip', () => {
     const output = transformCode("const element = <textarea>{'\\nline'}</textarea>;");
-    expect(output).toContain('["<textarea>\\n\\nline</textarea>"]');
+    expect(output).toContain('["<textarea data-hk=\\"", "\\">\\n\\nline</textarea>"]');
   });
 
-  it('emits a boundary-typed range start before every dynamic child slot', () => {
+  it('emits single-marker boundaries for non-trailing dynamic slots and omits markers for trailing slots', () => {
     const comment = transformCode('const element = <div>{value}text</div>');
     const element = transformCode('const element = <div>{null}<span>right</span></div>');
     const tail = transformCode('const element = <div><span>left</span>{value}</div>');
 
-    expect(comment).toContain('"<div><!--@essor:start:c:0-->"');
-    expect(comment).toContain('"<!--0-->text</div>"');
-    expect(element).toContain('"<div><span>right</span></div>"');
-    expect(tail).toContain('"<div><span>left</span><!--@essor:start:t:0-->"');
+    expect(comment).toContain('<!--$-->');
+    expect(comment).toContain('<!--/-->text</div>');
+    expect(element).not.toContain('<!--$-->');
+    expect(element).toContain('<span>right</span></div>"');
+    expect(tail).not.toContain('<!--$-->');
+    expect(tail).toContain('<span>left</span>');
     expect(tail).toContain('", "</div>"');
   });
 
@@ -141,7 +158,7 @@ describe('jsx server transform', () => {
 
     const output = transformCode(inputCode);
 
-    expect(output).toContain('["<div><span><em>End</em></span></div>"]');
+    expect(output).toContain('["<div data-hk=\\"", "\\"><span><em>End</em></span></div>"]');
   });
 
   it('keeps earlier and final sibling closing tags in SSR templates', () => {
@@ -151,7 +168,7 @@ describe('jsx server transform', () => {
 
     const output = transformCode(inputCode);
 
-    expect(output).toContain('["<div><span>First</span><p>Last</p></div>"]');
+    expect(output).toContain('["<div data-hk=\\"", "\\"><span>First</span><p>Last</p></div>"]');
     expect(output).not.toContain('<span>First<p>');
   });
 
@@ -162,7 +179,7 @@ describe('jsx server transform', () => {
 
     const output = transformCode(inputCode);
 
-    expect(output).toContain('["<div><input disabled /><br /></div>"]');
+    expect(output).toContain('["<div data-hk=\\"", "\\"><input disabled /><br /></div>"]');
     expect(output).not.toContain('<input disabled><br>');
   });
 
@@ -439,13 +456,13 @@ describe('jsx server transform', () => {
     `;
     const output = transformCode(inputCode);
 
-    expect(output).toContain(
-      '"<div><!--@essor:start:e:0-->", "<form data-hk-idx=\\"0\\"><button>Save</button></form></div>"',
-    );
-    expect(output).not.toContain('<!--0--><form>');
+    expect(output).toContain('<!--$-->');
+    expect(output).toContain('<!--/-->');
+    expect(output).toContain('<form><button>Save</button></form></div>');
+    expect(output).not.toContain('data-hk-idx');
   });
 
-  it('uses an internal hydration anchor attribute without colliding with user data-idx', () => {
+  it('uses single-marker comments without colliding with user data-idx', () => {
     const inputCode = `
       const element = (
         <div>
@@ -458,8 +475,8 @@ describe('jsx server transform', () => {
     `;
     const output = transformCode(inputCode);
 
-    expect(output).toContain('data-idx=\\"row\\" data-hk-idx=\\"0\\"');
-    expect(output).not.toContain('data-idx=\\"row\\" data-idx=\\"0\\"');
+    expect(output).toContain('data-idx=\\"row\\"');
+    expect(output).not.toContain('data-hk-idx');
   });
 
   it('omits trailing dynamic comment markers', () => {
@@ -473,7 +490,9 @@ describe('jsx server transform', () => {
     `;
     const output = transformCode(inputCode);
 
-    expect(output).toContain('"<div><header>Title</header><!--@essor:start:t:0-->", "</div>"');
+    expect(output).toContain('<header>Title</header>');
+    expect(output).toContain('", "</div>"');
+    expect(output).not.toContain('<!--$-->');
     expect(output).not.toContain('<!--0--></div>');
   });
 
@@ -1179,7 +1198,7 @@ describe('jsx server transform', () => {
     // Children compile to deferred thunks so they evaluate inside the
     // component's scope (provide/inject correctness during serialization).
     expect(output).toContain('_ssrComponent$(Foo,');
-    expect(output).toContain('"children": [() => _ssr$(_tmpl$, _getHydrationKey$())]');
+    expect(output).toContain('"children": () => _ssr$(_tmpl$, _getHydrationKey$())');
   });
 
   it('emits ssrBind with the element tag for bind:value', () => {

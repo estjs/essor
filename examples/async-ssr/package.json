@@ -12,7 +12,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@estjs/server": "workspace:*",
     "essor": "workspace:*"
   },
   "devDependencies": {

@@ -7,6 +7,8 @@ import {
   resolveTransitionClasses,
 } from '../../src/components/Transition';
 import { createComponent } from '../../src/component';
+import { insert } from '../../src/insert';
+import { onCleanup } from '../../src/scope';
 import {
   cleanupContext,
   createContext,
@@ -39,7 +41,7 @@ describe('transition (stub passthrough)', () => {
     const show = signal(true);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       children: () => {
         if (!show.value) return undefined;
         const div = document.createElement('div');
@@ -47,8 +49,7 @@ describe('transition (stub passthrough)', () => {
         div.textContent = 'hi';
         return div;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     expect(container.querySelector('.box')).not.toBeNull();
@@ -60,7 +61,7 @@ describe('transition (stub passthrough)', () => {
     const show = signal(true);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       children: () => {
         if (!show.value) return undefined;
         const div = document.createElement('div');
@@ -68,8 +69,7 @@ describe('transition (stub passthrough)', () => {
         div.textContent = 'hi';
         return div;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     expect(container.querySelector('.box')).not.toBeNull();
@@ -90,8 +90,7 @@ describe('transition (stub passthrough)', () => {
     child.className = 'static';
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({ children: child });
-    container.appendChild(anchor);
+    insert(container, Transition({ children: child }));
     flushMount(ctx);
     await Promise.resolve();
     expect(container.querySelector('.static')).not.toBeNull();
@@ -102,8 +101,7 @@ describe('transition (stub passthrough)', () => {
   it('handles null/undefined children gracefully', async () => {
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({ children: undefined });
-    container.appendChild(anchor);
+    insert(container, Transition({ children: undefined }));
     flushMount(ctx);
     await Promise.resolve();
     // No element children, but should not throw
@@ -214,7 +212,7 @@ describe('transition enter flow', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       children: () => {
         if (!show.value) return undefined;
@@ -224,8 +222,7 @@ describe('transition enter flow', () => {
         el.style.transitionDelay = '0ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -257,7 +254,7 @@ describe('transition enter flow', () => {
     const afterEnter = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onAfterEnter: afterEnter,
       children: () => {
@@ -271,8 +268,7 @@ describe('transition enter flow', () => {
         el.appendChild(child);
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -319,7 +315,7 @@ describe('transition leave flow', () => {
     const show = signal(true);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       children: () => {
         if (!show.value) return undefined;
@@ -329,8 +325,7 @@ describe('transition leave flow', () => {
         el.style.transitionDelay = '0ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     await rafTick();
@@ -382,7 +377,7 @@ describe('transition JS hooks (T9)', () => {
     const calls: string[] = [];
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onBeforeEnter: () => calls.push('before'),
       onEnter: (_el, done) => {
@@ -396,8 +391,7 @@ describe('transition JS hooks (T9)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     show.value = true;
     await Promise.resolve();
@@ -413,7 +407,7 @@ describe('transition JS hooks (T9)', () => {
     const calls: string[] = [];
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onBeforeLeave: () => calls.push('before'),
       onLeave: (_el, done) => {
@@ -427,8 +421,7 @@ describe('transition JS hooks (T9)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     await rafTick();
@@ -447,7 +440,7 @@ describe('transition JS hooks (T9)', () => {
     let afterCount = 0;
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onEnter: (_el, done) => {
         done();
@@ -463,8 +456,7 @@ describe('transition JS hooks (T9)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     show.value = true;
     await Promise.resolve();
@@ -494,7 +486,7 @@ describe('transition css: false (T10)', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       css: false,
       onEnter: (_el, done) => done(),
@@ -505,8 +497,7 @@ describe('transition css: false (T10)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     show.value = true;
     await Promise.resolve();
@@ -539,7 +530,7 @@ describe('transition duration (T11)', () => {
       const after = vi.fn();
       const ctx = createContext(null);
       pushContextStack(ctx);
-      const anchor = Transition({
+      insert(container, Transition({
         name: 'fade',
         duration: 150,
         onAfterEnter: after,
@@ -549,8 +540,7 @@ describe('transition duration (T11)', () => {
           el.className = 'box';
           return el;
         },
-      });
-      container.appendChild(anchor);
+      }));
       flushMount(ctx);
       show.value = true;
       await Promise.resolve();
@@ -575,7 +565,7 @@ describe('transition duration (T11)', () => {
       const after = vi.fn();
       const ctx = createContext(null);
       pushContextStack(ctx);
-      const anchor = Transition({
+      insert(container, Transition({
         name: 'fade',
         duration: { enter: 100, leave: 500 },
         onAfterLeave: after,
@@ -585,8 +575,7 @@ describe('transition duration (T11)', () => {
           el.className = 'box';
           return el;
         },
-      });
-      container.appendChild(anchor);
+      }));
       flushMount(ctx);
       // flush initial enter: 2 rAF ticks (32ms) + enter duration (100ms) = 132ms
       await Promise.resolve();
@@ -628,7 +617,7 @@ describe('transition appear (T12)', () => {
     const show = signal(true);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       appear: true,
       children: () => {
@@ -639,8 +628,7 @@ describe('transition appear (T12)', () => {
         el.style.transitionDelay = '0ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     const el = container.querySelector('.box') as HTMLElement;
@@ -654,7 +642,7 @@ describe('transition appear (T12)', () => {
     const show = signal(true);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       appear: true,
       appearActiveClass: 'magic-appear',
@@ -664,8 +652,7 @@ describe('transition appear (T12)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     const el = container.querySelector('.box') as HTMLElement;
@@ -679,7 +666,7 @@ describe('transition appear (T12)', () => {
     const show = signal(true);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       children: () => {
         if (!show.value) return undefined;
@@ -687,8 +674,7 @@ describe('transition appear (T12)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     const el = container.querySelector('.box') as HTMLElement;
@@ -720,7 +706,7 @@ describe('transition cancellation: enter→leave (T13)', () => {
     const afterLeave = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onEnterCancelled: cancel,
       onAfterLeave: afterLeave,
@@ -732,8 +718,7 @@ describe('transition cancellation: enter→leave (T13)', () => {
         el.style.transitionDelay = '0ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     show.value = true;
     await Promise.resolve();
@@ -755,7 +740,7 @@ describe('transition cancellation: enter→leave (T13)', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       children: () => {
         if (!show.value) return undefined;
@@ -764,8 +749,7 @@ describe('transition cancellation: enter→leave (T13)', () => {
         el.style.transitionDuration = '100ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     show.value = true;
     await Promise.resolve();
@@ -797,7 +781,7 @@ describe('transition cancellation: leave→enter (T14)', () => {
     const cancel = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onLeaveCancelled: cancel,
       children: () => {
@@ -808,8 +792,7 @@ describe('transition cancellation: leave→enter (T14)', () => {
         el.style.transitionDelay = '0ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     const elInitial = container.querySelector('.box');
@@ -841,7 +824,7 @@ describe('transition disposal (T15)', () => {
     const after = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onAfterLeave: after,
       children: () => {
@@ -851,16 +834,15 @@ describe('transition disposal (T15)', () => {
         el.style.transitionDuration = '100ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
     show.value = false;
     await Promise.resolve();
     expect(container.querySelector('.box')).not.toBeNull();
     popContextStack();
-    cleanupContext(ctx); // destroys Transition's scope mid-leave
-    expect(container.querySelector('.box')).toBeNull();
+    cleanupContext(ctx); // cancels Transition's leave and disposes scopes
+    expect(container.querySelector('.box')).not.toBeNull();
   });
 
   it('cancels explicit duration timers when cleaned up mid-enter', async () => {
@@ -872,7 +854,7 @@ describe('transition disposal (T15)', () => {
       const after = vi.fn();
       const ctx = createContext(null);
       pushContextStack(ctx);
-      const anchor = Transition({
+      insert(container, Transition({
         name: 'fade',
         duration: 10_000,
         onEnterCancelled: cancelled,
@@ -883,8 +865,7 @@ describe('transition disposal (T15)', () => {
           el.className = 'box';
           return el;
         },
-      });
-      container.appendChild(anchor);
+      }));
       flushMount(ctx);
 
       show.value = true;
@@ -904,7 +885,6 @@ describe('transition disposal (T15)', () => {
       await Promise.resolve();
 
       expect(after).not.toHaveBeenCalled();
-      expect(container.querySelector('.box')).toBeNull();
     } finally {
       clearSpy.mockRestore();
       vi.useRealTimers();
@@ -926,11 +906,11 @@ describe('transition validation (T16)', () => {
   it('throws in __DEV__ when slot resolves to multiple elements', () => {
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
-      children: () => [document.createElement('div'), document.createElement('div')],
-    });
-    container.appendChild(anchor);
-    expect(() => flushMount(ctx)).toThrow(/single root child/);
+    expect(() =>
+      Transition({
+        children: () => [document.createElement('div'), document.createElement('div')],
+      }),
+    ).toThrow(/single root child/);
     popContextStack();
     cleanupContext(ctx);
   });
@@ -939,8 +919,7 @@ describe('transition validation (T16)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({ children: () => 'plain text' as any });
-    container.appendChild(anchor);
+    insert(container, Transition({ children: () => 'plain text' as any }));
     flushMount(ctx);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/non-element/i));
     warn.mockRestore();
@@ -965,8 +944,7 @@ describe('transition validation (T16)', () => {
     };
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({ children: () => createComponent(Inner, {}) });
-    container.appendChild(anchor);
+    insert(container, Transition({ children: () => createComponent(Inner, {}) }));
     flushMount(ctx);
 
     const box = container.querySelector('.inner-box');
@@ -979,8 +957,7 @@ describe('transition validation (T16)', () => {
     cleanupContext(ctx);
   });
 
-  it('warns and animates only the first root when a Component slot has multiple roots', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('throws in __DEV__ when a Component slot has multiple roots', () => {
     const Multi = () => {
       const a = document.createElement('div');
       a.className = 'multi-a';
@@ -990,17 +967,9 @@ describe('transition validation (T16)', () => {
     };
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({ children: () => createComponent(Multi, {}) });
-    container.appendChild(anchor);
-    flushMount(ctx);
-
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/multiple root/i));
-    // First root is in the live tree; trailing roots stay in the staging
-    // fragment (the documented "first participates" semantic).
-    expect(container.querySelector('.multi-a')).not.toBeNull();
-    expect(container.querySelector('.multi-b')).toBeNull();
-
-    warn.mockRestore();
+    expect(() =>
+      Transition({ children: () => createComponent(Multi, {}) }),
+    ).toThrow(/single root child/);
     popContextStack();
     cleanupContext(ctx);
   });
@@ -1010,37 +979,30 @@ describe('transition validation (T16)', () => {
     const TextOnly = () => document.createTextNode('hello') as unknown as Element;
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({ children: () => createComponent(TextOnly, {}) });
-    container.appendChild(anchor);
+    insert(container, Transition({ children: () => createComponent(TextOnly, {}) }));
     flushMount(ctx);
 
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not render an Element root/i));
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/non-element child/i));
     warn.mockRestore();
     popContextStack();
     cleanupContext(ctx);
   });
 
-  // tr-02: a Component slot child mounted just to pluck its root Element is
-  // destroyed (not bare-removeChild'd) on replacement and unmount.
+  // tr-02: slot Component scope is disposed on unmount instead of leaking.
   it('destroys the slot Component on unmount instead of orphaning it (TR-02)', () => {
     let destroyed = 0;
     const Child = () => {
       const el = document.createElement('div');
       el.textContent = 'slot';
+      onCleanup(() => {
+        destroyed++;
+      });
       return el;
     };
 
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const comp = createComponent(Child, {});
-    const origDestroy = comp.destroy.bind(comp);
-    comp.destroy = () => {
-      destroyed++;
-      origDestroy();
-    };
-
-    const anchor = Transition({ css: false, children: comp as any });
-    container.appendChild(anchor);
+    insert(container, Transition({ css: false, children: () => createComponent(Child, {}) }));
     flushMount(ctx);
     popContextStack();
 
@@ -1048,8 +1010,7 @@ describe('transition validation (T16)', () => {
 
     cleanupContext(ctx);
 
-    expect(destroyed).toBeGreaterThanOrEqual(1);
-    expect(container.querySelector('div')).toBeNull();
+    expect(destroyed).toBe(1);
   });
 });
 
@@ -1075,7 +1036,7 @@ describe('transition rapid toggle sequences (A)', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'v',
       css: false,
       onEnter: (_el, done) => done(),
@@ -1086,8 +1047,7 @@ describe('transition rapid toggle sequences (A)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     // Rapid toggle: true→false→true→false all within microtasks
@@ -1124,7 +1084,7 @@ describe('transition rapid toggle sequences (A)', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'v',
       css: false,
       onEnter: (_el, done) => done(),
@@ -1135,8 +1095,7 @@ describe('transition rapid toggle sequences (A)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     // 5 rapid toggles starting from false: F→T→F→T→F→T (final value = true)
@@ -1167,7 +1126,7 @@ describe('transition rapid toggle sequences (A)', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'v',
       css: false,
       onEnter: (_el, done) => done(),
@@ -1178,8 +1137,7 @@ describe('transition rapid toggle sequences (A)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     // Toggle without awaiting between toggles — final value = false
@@ -1234,7 +1192,7 @@ describe('transition animationend vs transitionend (B)', () => {
     const afterEnter = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onAfterEnter: afterEnter,
       children: () => {
@@ -1246,8 +1204,7 @@ describe('transition animationend vs transitionend (B)', () => {
         el.style.animationDelay = '0s';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -1277,7 +1234,7 @@ describe('transition animationend vs transitionend (B)', () => {
     const afterEnter = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       type: 'transition',
       onAfterEnter: afterEnter,
@@ -1290,8 +1247,7 @@ describe('transition animationend vs transitionend (B)', () => {
         el.style.animationDelay = '0s';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -1316,7 +1272,7 @@ describe('transition animationend vs transitionend (B)', () => {
     const afterEnter = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       type: 'animation',
       onAfterEnter: afterEnter,
@@ -1328,8 +1284,7 @@ describe('transition animationend vs transitionend (B)', () => {
         el.style.animationDelay = '0s';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -1377,7 +1332,7 @@ describe('transition missing done() in JS hook (C)', () => {
     const afterEnter = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onEnter: () => {
         /* intentionally never calls done */
@@ -1389,8 +1344,7 @@ describe('transition missing done() in JS hook (C)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -1413,7 +1367,7 @@ describe('transition missing done() in JS hook (C)', () => {
     let capturedDone: (() => void) | null = null;
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onEnter: (_el, done) => {
         capturedDone = done; /* never auto-calls done */
@@ -1425,8 +1379,7 @@ describe('transition missing done() in JS hook (C)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -1472,7 +1425,7 @@ describe('transition custom class names (D)', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       // No name → defaults to 'v-*'
       enterFromClass: 'x-from',
       children: () => {
@@ -1481,8 +1434,7 @@ describe('transition custom class names (D)', () => {
         el.className = 'box';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     show.value = true;
@@ -1505,7 +1457,7 @@ describe('transition custom class names (D)', () => {
     const show = signal(false);
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       enterFromClass: 'c-ef',
       enterActiveClass: 'c-ea',
       enterToClass: 'c-et',
@@ -1523,8 +1475,7 @@ describe('transition custom class names (D)', () => {
         el.style.transitionDelay = '0ms';
         return el;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
 
     // --- Enter phase ---
@@ -1604,7 +1555,7 @@ describe('transition stable element reference (E)', () => {
     const afterLeave = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onAfterEnter: afterEnter,
       onAfterLeave: afterLeave,
@@ -1612,8 +1563,7 @@ describe('transition stable element reference (E)', () => {
         if (!show.value) return undefined;
         return stableEl; // always returns the same DOM reference
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
 
@@ -1646,15 +1596,14 @@ describe('transition stable element reference (E)', () => {
     const afterEnter = vi.fn();
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const anchor = Transition({
+    insert(container, Transition({
       name: 'fade',
       onAfterEnter: afterEnter,
       children: () => {
         if (!show.value) return undefined;
         return currentRef;
       },
-    });
-    container.appendChild(anchor);
+    }));
     flushMount(ctx);
     await Promise.resolve();
 

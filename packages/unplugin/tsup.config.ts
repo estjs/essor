@@ -3,7 +3,18 @@ import RawPlugin from './esbuild-plugin-raw';
 
 const env = process.env.NODE_ENV;
 export default defineConfig({
-  entryPoints: ['src/*.ts', '!src/*.d.ts'],
+  entryPoints: [
+    'src/index.ts',
+    'src/types.ts',
+    'src/vite.ts',
+    'src/rollup.ts',
+    'src/webpack.ts',
+    'src/esbuild.ts',
+    'src/rspack.ts',
+    'src/rolldown.ts',
+    'src/farm.ts',
+    'src/astro.ts',
+  ],
   outDir: 'dist',
   sourcemap: env !== 'production',
   clean: true,
@@ -14,11 +25,10 @@ export default defineConfig({
   shims: true,
   cjsInterop: true,
   minify: env === 'production',
-  treeshake: false,
+  treeshake: true,
   esbuildPlugins: [RawPlugin()],
   define: {
     __DEV__: env !== 'production' ? 'true' : 'false',
   },
-
   tsconfig: './tsconfig.json',
 });

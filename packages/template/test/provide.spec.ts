@@ -1,17 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@estjs/signals';
-import { createComponent, isComponent } from '../src/component';
-import { template } from '../src/renderer';
-import { insert } from '../src/dom';
-import { inject, provide } from '../src/provide';
-import { createScope, disposeScope, onCleanup, runWithScope } from '../src/scope';
-
-function expectComponent(node: ReturnType<typeof createComponent>) {
-  if (!isComponent(node)) {
-    throw new Error('Expected createComponent to return a component instance');
-  }
-  return node;
-}
+import { createComponent } from '../src/component';
+import { template } from '../src/dom';
+import { insert } from '../src/insert';
+import { createApp } from '../src/renderer';
+import { createScope, disposeScope, inject, onCleanup, provide, runWithScope } from '../src/scope';
 
 describe('provide/Inject Update Regression', () => {
   let root: HTMLElement;
@@ -26,7 +19,7 @@ describe('provide/Inject Update Regression', () => {
     vi.restoreAllMocks();
   });
 
-  it('should maintain provided value during updates', async () => {
+  it('should maintain provided value during updates', () => {
     const toggle = signal(false);
     const key = Symbol('test-key');
 
@@ -46,8 +39,7 @@ describe('provide/Inject Update Regression', () => {
       return el;
     };
 
-    const instance = expectComponent(createComponent(Parent));
-    await instance.mount(root);
+    createApp(Parent, root);
 
     // Initial render
     expect(root.textContent).toContain('provided-value');
@@ -59,7 +51,7 @@ describe('provide/Inject Update Regression', () => {
     expect(root.textContent).toContain('provided-value');
   });
 
-  it('should handle deep nesting and shadowing', async () => {
+  it('should handle deep nesting and shadowing', () => {
     const toggle = signal(false);
     const key = Symbol('test-key');
 
@@ -89,8 +81,7 @@ describe('provide/Inject Update Regression', () => {
       return el;
     };
 
-    const instance = expectComponent(createComponent(Parent));
-    await instance.mount(root);
+    createApp(Parent, root);
 
     // Initial render
     // Child -> GrandChild should see 'root-value'
@@ -105,7 +96,7 @@ describe('provide/Inject Update Regression', () => {
     expect(root.innerHTML).toContain('<div>root-value</div>');
     expect(root.innerHTML).toContain('<div>shadowed-value</div>');
   });
-  it('should handle dynamic component switching with deep nesting', async () => {
+  it('should handle dynamic component switching with deep nesting', () => {
     const router = signal('A');
     const key = Symbol('test-key');
 
@@ -132,8 +123,7 @@ describe('provide/Inject Update Regression', () => {
       return createComponent(Middle);
     };
 
-    const instance = expectComponent(createComponent(Parent));
-    await instance.mount(root);
+    createApp(Parent, root);
 
     // Initial: ChildA
     expect(root.textContent).toContain('ChildA:root-value');
@@ -148,7 +138,7 @@ describe('provide/Inject Update Regression', () => {
     expect(root.textContent).toContain('ChildA:root-value');
   });
 
-  it('should handle complex mixed tree with dynamic providers', async () => {
+  it('should handle complex mixed tree with dynamic providers', () => {
     const showBranch2 = signal(true);
     const themeKey = Symbol('theme');
     const userKey = Symbol('user');
@@ -183,8 +173,7 @@ describe('provide/Inject Update Regression', () => {
       return el;
     };
 
-    const instance = expectComponent(createComponent(Root));
-    await instance.mount(root);
+    createApp(Root, root);
 
     // Initial state
     expect(root.textContent).toContain('Static:dark');
@@ -202,7 +191,7 @@ describe('provide/Inject Update Regression', () => {
     expect(root.textContent).toContain('Deep:dark-user-alice');
   });
 
-  it('should handle interleaved providers and dynamic updates', async () => {
+  it('should handle interleaved providers and dynamic updates', () => {
     const level1Key = Symbol('l1');
     const level2Key = Symbol('l2');
     const updateSignal = signal(0);
@@ -229,8 +218,7 @@ describe('provide/Inject Update Regression', () => {
       return el;
     };
 
-    const instance = expectComponent(createComponent(Level1));
-    await instance.mount(root);
+    createApp(Level1, root);
 
     expect(root.textContent).toContain('Leaf:val1-val2-0');
 

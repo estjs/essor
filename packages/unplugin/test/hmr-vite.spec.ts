@@ -34,7 +34,7 @@ describe('hMR - Vite Platform', () => {
 
         const code = typeof result === 'string' ? result : result.code;
         expect(code).toContain('createHMRComponent');
-        expect(code).toContain('virtual:essor-hmr');
+        expect(code).toContain('__virtual_essor_hmr_runtime__');
         expect(code).toContain('import.meta.hot');
         expect(code).toContain('__hmrId');
         if (code.includes('const _app =')) {

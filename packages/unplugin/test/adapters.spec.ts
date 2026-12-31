@@ -102,56 +102,51 @@ describe('unplugin adapters', () => {
 
 // ========== 从 adapters.contract.spec.ts 合并的契约测试 ==========
 
-describe("bundler adapters", () => {
+describe('bundler adapters', () => {
   it.each([
-    ["rollup", rollup, "transform"],
-    ["rolldown", rolldown, "transform"],
-    ["farm", farm, "transform"],
-  ])("%s exposes a transform hook", (_name, create, hook) => {
+    ['rollup', rollup, 'transform'],
+    ['rolldown', rolldown, 'transform'],
+    ['farm', farm, 'transform'],
+  ])('%s exposes a transform hook', (_name, create, hook) => {
     const result = create(OPTIONS) as Record<string, unknown>;
-    expect(result.name).toBe("unplugin-essor");
+    expect(result.name).toBe('unplugin-essor');
     expect(result[hook]).toBeDefined();
   });
 
-  it("exposes setup for esbuild", () => {
+  it('exposes setup for esbuild', () => {
     const result = esbuild(OPTIONS) as { name: string; setup: unknown };
-    expect(result.name).toBe("unplugin-essor");
-    expect(result.setup).toBeTypeOf("function");
+    expect(result.name).toBe('unplugin-essor');
+    expect(result.setup).toBeTypeOf('function');
   });
 
   it.each([
-    ["webpack", webpack],
-    ["rspack", rspack],
-  ])("%s exposes apply", (_name, create) => {
-    expect((create(OPTIONS) as { apply: unknown }).apply).toBeTypeOf(
-      "function",
-    );
+    ['webpack', webpack],
+    ['rspack', rspack],
+  ])('%s exposes apply', (_name, create) => {
+    expect((create(OPTIONS) as { apply: unknown }).apply).toBeTypeOf('function');
   });
 
-  it("astro installs one Vite plugin without replacing existing plugins", async () => {
-    const existing = { name: "existing" };
+  it('astro installs one Vite plugin without replacing existing plugins', async () => {
+    const existing = { name: 'existing' };
     const integration = astro(OPTIONS) as any;
     const config = { vite: { plugins: [existing] } };
 
-    await integration.hooks["astro:config:setup"]({ config });
+    await integration.hooks['astro:config:setup']({ config });
 
     expect(config.vite.plugins).toHaveLength(2);
     expect(config.vite.plugins[0]).toBe(existing);
     expect(
-      (Array.isArray(config.vite.plugins[1])
-        ? config.vite.plugins[1][0]
-        : config.vite.plugins[1]
-      ).name,
-    ).toBe("unplugin-essor");
+      (Array.isArray(config.vite.plugins[1]) ? config.vite.plugins[1][0] : config.vite.plugins[1])
+        .name,
+    ).toBe('unplugin-essor');
   });
 
-  it("astro creates the Vite plugin list when it is absent", async () => {
+  it('astro creates the Vite plugin list when it is absent', async () => {
     const integration = astro(OPTIONS) as any;
     const config = { vite: {} };
 
-    await integration.hooks["astro:config:setup"]({ config });
+    await integration.hooks['astro:config:setup']({ config });
 
     expect(config.vite.plugins).toHaveLength(1);
   });
 });
-

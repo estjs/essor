@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { patchStyle, setStyle } from '../../src/operations/style';
+import { patchStyle, setStyle } from '../../src/patch';
 
 describe('styles module', () => {
   let element: HTMLElement;

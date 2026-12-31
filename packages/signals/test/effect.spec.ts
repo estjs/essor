@@ -12,17 +12,18 @@ import {
   shallowReactive,
   signal,
   toRaw,
+  untrack,
 } from '../src';
-import { getDepFromReactive } from '../src/dep';
+import { getDepFromReactive, markRaw } from '../src/reactive';
+import { ReactiveEffect, type ReactiveEffectRunner, enableTracking, stop } from '../src/effect';
 import {
-  EffectFlags,
-  ReactiveEffect,
-  type ReactiveEffectRunner,
-  enableTracking,
-  stop,
-} from '../src/effect';
-import { type ReactiveNode, endBatch, endTracking, startBatch, startTracking } from '../src/graph';
-import { markRaw } from '../src/reactive';
+  NodeFlags,
+  type ReactiveNode,
+  endBatch,
+  endTracking,
+  startBatch,
+  startTracking,
+} from '../src/graph';
 
 describe('effect contract', () => {
   it('returns a runner that exposes its ReactiveEffect', () => {
@@ -1334,8 +1335,6 @@ describe('reactivity/effect', () => {
     expect(counterSpy).toHaveBeenCalledTimes(1);
   });
 
-  // #10082
-
   it('nested effect should force track in untracked zone', () => {
     const n = signal(0);
     const spy1 = vi.fn();
@@ -1516,7 +1515,7 @@ describe('edge cases', () => {
     const e = new ReactiveEffect(() => {
       if (n.value < 3) n.value++;
     });
-    e.flags |= EffectFlags.ALLOW_RECURSE;
+    e.flags |= NodeFlags.AllowRecurse;
     e.run();
     expect(n.value).toBe(3);
   });
@@ -1622,5 +1621,56 @@ describe('graph edge cases', () => {
     a.value = 1;
     expect(a.value).toBe(2);
     expect(fn.mock.calls.length).toBeGreaterThan(1);
+  });
+  it('does not double-trigger a scheduled effect when mutated twice in a batch inside another effect', () => {
+    const s = signal(0);
+    const scheduler = vi.fn();
+    effect(() => s.value, { scheduler });
+
+    effect(() => {
+      batch(() => {
+        s.value = 1;
+        s.value = 2;
+      });
+    });
+
+    expect(scheduler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('untrack', () => {
+  it('flushes writes immediately without implicit batching', () => {
+    const count = signal(0);
+    const effectFn = vi.fn();
+
+    effect(() => {
+      effectFn(count.value);
+    });
+    expect(effectFn).toHaveBeenCalledTimes(1);
+    untrack(() => {
+      count.value++;
+      count.value++;
+      count.value++;
+    });
+
+    expect(effectFn).toHaveBeenCalledTimes(4);
+    expect(count.value).toBe(3);
+  });
+
+  it('prevents tracking writes performed inside untrack within an effect', () => {
+    const count = signal(0);
+    const effectFn = vi.fn();
+
+    effect(() => {
+      effectFn(count.value);
+      untrack(() => {
+        count.value++;
+        count.value++;
+        count.value++;
+      });
+    });
+
+    expect(effectFn).toHaveBeenCalledTimes(1);
+    expect(count.value).toBe(3);
   });
 });

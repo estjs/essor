@@ -1,72 +1,57 @@
-export { template } from './template';
+export { template, memoEffect, next, child, nthChild } from './dom';
+export { insert } from './insert';
+export { insertText } from './text';
+
+export { createComponent } from './component';
 export { createApp } from './renderer';
 
-export { Component, createComponent, isComponent } from './component';
+export {
+  onMount,
+  onDestroy,
+  provide,
+  inject,
+  getHydrationKey,
+  resetHydrationKey,
+  withHydrationPrefix,
+  type InjectionKey,
+} from './scope';
 
-export { onMount, onDestroy, onUpdate } from './lifecycle';
+export { bindElement, type BindModifiers } from './binding';
 
-export { provide, inject, type InjectionKey } from './provide';
+export { delegateEvents, clearDelegatedEvents, addEventListener, addEvent } from './events';
 
-export { bindElement, type BindModifiers, memoEffect } from './binding';
+export { patchClass, patchStyle, setStyle, patchAttr } from './patch';
 
-export { delegateEvents, clearDelegatedEvents, addEventListener } from './events';
-
-export { omitProps } from './utils';
-
-export { insert, insertTextContent, next, child, nthChild } from './dom';
+export { omitProps } from '@estjs/shared';
 
 export {
   hydrate,
-  createSSRApp,
-  isHydrating,
-  beginHydration,
-  endHydration,
-  getHydrationKey,
-  resetHydrationKey,
   getRenderedElement,
   patchClassHydrate,
   patchAttrHydrate,
   patchStyleHydrate,
-  hydrationAnchor,
-  hydrationMarker,
-  hydrationRange,
-  consumeTeleportAnchor,
-  consumeTeleportBlock,
+  getNextMarker,
 } from './hydration';
 
-export type { HydrationBoundaryKind } from './hydration';
-
+export { Fragment, isFragment } from './components/Fragment';
+export { Portal, isPortal } from './components/Portal';
+export { Suspense, isSuspense } from './components/Suspense';
 export {
-  patchClass,
-  normalizeClass,
-  patchStyle,
-  setStyle,
-  patchAttr,
-  addEvent,
-} from './operations';
-
-export {
-  Fragment,
-  isFragment,
-  Portal,
-  isPortal,
-  Suspense,
-  isSuspense,
   createResource,
   type Resource,
   type ResourceActions,
   type ResourceState,
   type ResourceOptions,
-  defineAsyncComponent,
-  type AsyncComponentOptions,
-  For,
-  isFor,
-  Transition,
-  isTransition,
-  type TransitionProps,
+} from './components/createResource';
+export { defineAsyncComponent, type AsyncComponentOptions } from './components/AsyncComponent';
+export { For, isFor, type ForProps } from './components/For';
+export { Index, isIndex, type IndexProps } from './components/Index';
+export { Show, isShow, type ShowProps } from './components/Show';
+export { Transition, isTransition, type TransitionProps } from './components/Transition';
+export {
   TransitionGroup,
   isTransitionGroup,
   type TransitionGroupProps,
-} from './components';
+} from './components/TransitionGroup';
 
-export type { AnyNode, ComponentFn, ComponentProps, AppInstance } from './types';
+export type { AnyNode, ComponentFn, ComponentProps, AppInstance } from './constants';

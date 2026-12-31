@@ -216,7 +216,7 @@ function MyInput(props: {
 
 ## Behavior Notes
 
-`bind:` is implemented by [`bindElement`](../../packages/template/src/binding.ts)
+`bind:` is implemented by `bindElement`
 
 1. **IME composition** — while the user is composing CJK input via an IME, the
    model is not updated until `compositionend` fires (no half-committed

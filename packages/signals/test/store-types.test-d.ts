@@ -3,7 +3,7 @@
  * These tests verify TypeScript type checking at compile time
  */
 import { describe, expectTypeOf, it } from 'vitest';
-import { createStore } from '../src/store';
+import { createStore } from '@estjs/signals';
 
 describe('store typecheck', () => {
   it('infers options-based store types correctly', () => {

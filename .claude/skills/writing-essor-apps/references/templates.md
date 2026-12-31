@@ -56,7 +56,7 @@ export function App(props: { initial: number }) {
 
 ```tsx
 // src/entry-server.tsx
-import { renderToString } from '@estjs/server';
+import { renderToString } from 'essor/server';
 import { App } from './App';
 
 export function render(initial = 0) {
@@ -82,7 +82,7 @@ Use `renderToStringAsync` instead of `renderToString` if `App` reads async data 
 ```tsx
 // scripts/build.ts
 import { writeFileSync } from 'node:fs';
-import { createSSRContext, renderToString } from '@estjs/server';
+import { createSSRContext, renderToString } from 'essor/server';
 import { App } from '../src/App';
 
 const ctx = createSSRContext();

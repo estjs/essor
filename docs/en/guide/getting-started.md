@@ -8,18 +8,21 @@ Essor is a fine-grained reactive frontend framework using JSX syntax with compil
 
 ```bash
 npm install essor
+npm install -D unplugin-essor
 ```
 
 ### Using pnpm
 
 ```bash
 pnpm add essor
+pnpm add -D unplugin-essor
 ```
 
 ### Using yarn
 
 ```bash
 yarn add essor
+yarn add -D unplugin-essor
 ```
 
 ## Configure Build Tool
@@ -53,8 +56,6 @@ export default defineConfig({
 Create a counter component:
 
 ```tsx
-import { signal } from 'essor';
-
 function Counter() {
   let $count = 0;
 
@@ -69,7 +70,7 @@ function Counter() {
 export default Counter;
 ```
 
-Note: Variables prefixed with `$` are automatically converted to reactive signals by the compiler.
+Note: Variables prefixed with `$` are automatically converted to reactive signals by the compiler — no manual `signal()` import is required.
 
 ## Mount the Application
 
@@ -84,7 +85,7 @@ createApp(App, '#app');
 
 ```tsx
 function Form() {
-  const $name = '';
+  let $name = '';
 
   return (
     <div>
@@ -115,6 +116,10 @@ function TodoList() {
   );
 }
 ```
+
+## Events
+
+Use JSX event props such as `onClick` and `onInput`. Essor delegates ordinary DOM events where possible and removes listeners with the owning component scope. For event-sensitive integrations, register a native listener in `onMount` and return its cleanup function.
 
 ## Next Steps
 

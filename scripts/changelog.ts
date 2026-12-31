@@ -1,64 +1,57 @@
-import { join, resolve } from 'node:path';
-import { exec, execSync } from 'node:child_process';
-import { createWriteStream, readFileSync, writeFileSync } from 'node:fs';
-import { promisify } from 'node:util';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import process from 'node:process';
 import standardChangelog from 'standard-changelog';
-import { version as _version } from '../package.json';
-const execPromise = promisify(exec);
+import { version } from '../package.json';
 
 const VERSION_REG = /\d+\.\d+\.\d+/;
 
-function getLastChangeLogCommit() {
-  const gitCommand = 'git blame CHANGELOG.md';
-  const changeLogCommits = execSync(gitCommand, {
+function getLastChangeLogCommit(): string {
+  const blame = execSync('git blame CHANGELOG.md', {
     cwd: process.cwd(),
-    encoding: 'utf-8',
-  }).split('\n');
-
-  return changeLogCommits.find((cmt) => VERSION_REG.test(cmt))?.slice(0, 8) ?? '';
+    encoding: 'utf8',
+  });
+  return (
+    blame
+      .split('\n')
+      .find((line) => VERSION_REG.test(line))
+      ?.slice(0, 8) ?? ''
+  );
 }
 
-function getGitCommitMap(lastCommit: string) {
-  const gitCommand = `git log --pretty=format:"%H:%cn" ${lastCommit}..HEAD`;
-  const gitLogMap = execSync(gitCommand, { cwd: process.cwd(), encoding: 'utf-8' }).toString();
-  writeFileSync('.gitlogmap', gitLogMap, 'utf8');
-}
-
-function updateChangeLog() {
-  console.log(` package.json version: ${_version}\n`);
+async function generateChangelog(): Promise<void> {
+  console.log(` package.json version: ${version}\n`);
 
   const lastCommit = getLastChangeLogCommit();
-  if (lastCommit === '00000000') {
+  if (!lastCommit || lastCommit === '00000000') {
     console.log('no commit found, skip changelog update');
     return;
   }
-  const initialChangelogStr = readFileSync(join(`${resolve()}/CHANGELOG.md`), 'utf8') || '';
 
-  const pageDataStr = `${initialChangelogStr.match(/---[\s\S]+---/)![0]}\n`;
-  const data = initialChangelogStr.split(/---[\s\S]+---/);
-  data.unshift(pageDataStr);
+  const changelogPath = path.resolve('CHANGELOG.md');
+  const current = readFileSync(changelogPath, 'utf8');
+  const header =
+    current.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0] ??
+    current.match(/^# Changelog(?:\r?\n|$)/)?.[0] ??
+    '';
+  const sections = [header, current.slice(header.length)];
 
-  new Promise((resolve) => {
+  await new Promise<void>((resolveStream, rejectStream) => {
     standardChangelog({}, null, { from: lastCommit, to: 'HEAD' })
-      .on('data', (chunk: any) => {
-        let changeLogStr = chunk.toString().trim();
-        changeLogStr = changeLogStr.replaceAll(/\(([\d-]+)\)/g, '`$1`');
-        changeLogStr = changeLogStr.replaceAll(/^#\s/g, '## ').trim();
-        data.splice(1, 0, `${changeLogStr}\n`);
+      .on('data', (chunk: Buffer | string) => {
+        let section = chunk.toString().trim();
+        section = section.replaceAll(/\(([\d-]+)\)/g, '`$1`');
+        section = section.replaceAll(/^#\s/gm, '## ').trim();
+        sections.splice(1, 0, `${section}\n`);
       })
-      .on('end', resolve);
-  }).then(async () => {
-    getGitCommitMap(lastCommit);
-
-    const writeStream = createWriteStream('CHANGELOG.md', 'utf8');
-    writeStream.write(data.join('\n'));
-    writeStream.end();
-    console.log('generate changelog done.');
-
-    await execPromise('git add CHANGELOG.md');
-    await execPromise(`git commit -m "chore: update changelog"`);
-    await execPromise('git push');
+      .on('end', resolveStream)
+      .on('error', rejectStream);
   });
+
+  await writeFile(changelogPath, sections.join('\n'), 'utf8');
+  console.log('generate changelog done.');
 }
-updateChangeLog();
+
+await generateChangelog();

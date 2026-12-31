@@ -1,3 +1,7 @@
+/**
+ * Fine-grained reactive system for Essor: signals, computeds, effects, reactive proxies, and stores.
+ */
+
 export {
   isShallowSignal,
   isSignal,
@@ -17,9 +21,18 @@ export {
   type ToSignals,
   type ToSignal,
   type CustomSignalFactory,
+  type SignalUnwrapBailTypes,
   type UnwrapSignal,
   type ShallowUnwrapSignal,
 } from './signal';
+
+export {
+  isComputed,
+  computed,
+  type ComputedRef,
+  type WritableComputedRef,
+  type ComputedRef as Computed,
+} from './computed';
 
 export {
   effect,
@@ -29,34 +42,48 @@ export {
   resetTracking,
   enableTracking,
   untrack,
+  EffectScope,
+  effectScope,
+  activeEffectScope,
+  onCleanupScope,
+  onScopeDispose,
+  setCurrentScope,
+  getCurrentScope,
   type ReactiveEffect,
   type ReactiveEffectOptions,
   type ReactiveEffectRunner,
 } from './effect';
 
 export {
-  computed,
-  type ComputedRef,
-  type WritableComputedRef,
-  isComputed,
-  ComputedRef as Computed,
-} from './computed';
-
-export { isReactive, isShallow, toRaw, isProxy, toReactive, Reactive, markRaw } from './reactive';
-export { reactive, shallowReactive } from './reactive';
+  isReactive,
+  isMarkedRaw,
+  isShallow,
+  toRaw,
+  markRaw,
+  type Raw,
+  type Reactive,
+  isProxy,
+  toReactive,
+  reactive,
+  shallowReactive,
+  shallowReadArray,
+} from './reactive';
 
 export { batch, startBatch, endBatch, nextTick } from './graph';
 
-export { watch, type WatchCallback, type WatchOptions, type WatchSource } from './watch';
-
 export {
-  EffectScope,
-  effectScope,
-  activeEffectScope,
-  onScopeDispose,
-  setCurrentScope,
-  getCurrentScope,
-} from './effectScope';
+  watch,
+  onWatcherCleanup,
+  getCurrentWatcher,
+  type MapSources,
+  type OnCleanup,
+  type WatchCallback,
+  type WatchEffect,
+  type WatchHandle,
+  type WatchOptions,
+  type WatchSource,
+  type WatchStopHandle,
+} from './watch';
 
 export {
   createStore,

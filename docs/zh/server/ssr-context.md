@@ -5,7 +5,7 @@
 ## createSSRContext / getSSRContext
 
 ```typescript
-import { createSSRContext, getSSRContext, renderToString } from '@estjs/server';
+import { createSSRContext, getSSRContext, renderToString } from 'essor/server';
 
 const ctx = createSSRContext();
 const html = renderToString(App, {}, ctx);
@@ -17,7 +17,7 @@ ctx.teleports; // { '#modal-root': '<div>modal content</div>', ... }
 `getSSRContext()` 在组件树内部任意位置（包括异步组件 `await` 之后）返回**当前渲染**的上下文；在渲染之外或未传入上下文时返回 `null`：
 
 ```typescript
-import { getSSRContext } from '@estjs/server';
+import { getSSRContext } from 'essor/server';
 
 function Head() {
   const ctx = getSSRContext();

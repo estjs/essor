@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createResource } from '../../src/components/createResource';
 import { SuspenseContext } from '../../src/components/Suspense';
-import { provide } from '../../src/provide';
-import { createScope, disposeScope, runWithScope } from '../../src/scope';
+import { createScope, disposeScope, provide, runWithScope } from '../../src/scope';
 
 // Feature: code-quality-improvement, Property 13: Template createResource.ts 覆蓋率目標
 describe('createResource', () => {
@@ -507,6 +506,39 @@ describe('createResource', () => {
         // Error should still be null
         expect(resource()).toBe('success');
         expect(resource.error.value).toBe(null);
+      });
+    });
+
+    it('releases Suspense pending registration on mutate, refetch, and cleanup even if fetcher ignores abort', () => {
+      runWithScope(scope, () => {
+        const releases: Array<ReturnType<typeof vi.fn>> = [];
+        const register = vi.fn(() => {
+          const release = vi.fn();
+          releases.push(release);
+          return release;
+        });
+
+        provide(SuspenseContext as any, {
+          register,
+          increment: vi.fn(),
+          decrement: vi.fn(),
+        });
+
+        // Never-resolving fetcher that ignores AbortSignal
+        const [, { mutate, refetch }] = createResource(() => new Promise<string>(() => {}));
+        expect(releases).toHaveLength(1);
+        expect(releases[0]).not.toHaveBeenCalled();
+
+        mutate('manual');
+        expect(releases[0]).toHaveBeenCalledTimes(1);
+
+        void refetch();
+        expect(releases).toHaveLength(2);
+        expect(releases[1]).not.toHaveBeenCalled();
+
+        void refetch();
+        expect(releases[1]).toHaveBeenCalledTimes(1);
+        expect(releases).toHaveLength(3);
       });
     });
   });

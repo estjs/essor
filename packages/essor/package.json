@@ -1,0 +1,111 @@
+{
+  "name": "essor",
+  "version": "0.0.18-beta.1",
+  "description": "",
+  "type": "module",
+  "keywords": [],
+  "license": "MIT",
+  "homepage": "https://github.com/estjs/essor",
+  "bugs": "https://github.com/estjs/essor/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/estjs/essor.git"
+  },
+  "author": "jiangxd <jiangxd2016@gmail.com>",
+  "funding": "https://github.com/sponsors/estjs",
+  "files": [
+    "dist",
+    "jsx-dev-runtime.d.ts",
+    "jsx-runtime.d.ts",
+    "types"
+  ],
+  "module": "./dist/essor.js",
+  "types": "./dist/essor.d.ts",
+  "exports": {
+    ".": {
+      "development": {
+        "types": "./dist/essor.d.ts",
+        "import": "./dist/essor.dev.js",
+        "default": "./dist/essor.dev.js"
+      },
+      "default": {
+        "types": "./dist/essor.d.ts",
+        "import": "./dist/essor.js",
+        "default": "./dist/essor.js"
+      }
+    },
+    "./server": {
+      "development": {
+        "types": "./dist/server.d.ts",
+        "import": "./dist/server.dev.js",
+        "default": "./dist/server.dev.js"
+      },
+      "default": {
+        "types": "./dist/server.d.ts",
+        "import": "./dist/server.js",
+        "default": "./dist/server.js"
+      }
+    },
+    "./browser": {
+      "types": "./dist/essor.d.ts",
+      "default": "./dist/essor.browser.js"
+    },
+    "./jsx-runtime": {
+      "development": {
+        "types": "./jsx-runtime.d.ts",
+        "import": "./dist/essor.dev.js",
+        "default": "./dist/essor.dev.js"
+      },
+      "default": {
+        "types": "./jsx-runtime.d.ts",
+        "import": "./dist/essor.js",
+        "default": "./dist/essor.js"
+      }
+    },
+    "./jsx-dev-runtime": {
+      "development": {
+        "types": "./jsx-dev-runtime.d.ts",
+        "import": "./dist/essor.dev.js",
+        "default": "./dist/essor.dev.js"
+      },
+      "default": {
+        "types": "./jsx-dev-runtime.d.ts",
+        "import": "./dist/essor.js",
+        "default": "./dist/essor.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "server": [
+        "./dist/server.d.ts"
+      ],
+      "jsx-runtime": [
+        "./jsx-runtime.d.ts"
+      ],
+      "jsx-dev-runtime": [
+        "./jsx-dev-runtime.d.ts"
+      ],
+      "*": [
+        "./dist/essor.d.ts"
+      ]
+    }
+  },
+  "sideEffects": false,
+  "unpkg": "dist/essor.browser.js",
+  "jsdelivr": "dist/essor.browser.js",
+  "scripts": {
+    "build": "tsup && cross-env NODE_ENV=production tsup --clean=false",
+    "dev": "tsup --watch"
+  },
+  "dependencies": {
+    "@estjs/shared": "workspace:*",
+    "@estjs/signals": "workspace:*",
+    "@estjs/template": "workspace:*",
+    "csstype": "^3.2.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,10 +1,10 @@
-import { signal } from 'essor';
+import { type Signal, signal } from 'essor';
 import { getHotApi } from './hot-api';
 
 type HMRWorkbenchState = {
-  count: ReturnType<typeof signal<number>>;
-  updates: ReturnType<typeof signal<number>>;
-  lastAction: ReturnType<typeof signal<string>>;
+  count: Signal<number>;
+  updates: Signal<number>;
+  lastAction: Signal<string>;
 };
 
 type HMRWorkbenchHotData = {

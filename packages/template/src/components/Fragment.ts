@@ -1,6 +1,6 @@
 import { isReactive } from '@estjs/signals';
 import { FRAGMENT_COMPONENT } from '../constants';
-import type { AnyNode, ComponentProps } from '../types';
+import type { AnyNode, ComponentProps } from '../constants';
 
 export interface FragmentProps extends ComponentProps {
   children?: AnyNode | AnyNode[];

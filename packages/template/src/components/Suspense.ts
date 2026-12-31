@@ -1,47 +1,33 @@
 import { isArray, isBrowser, isFunction, isPromise, warn } from '@estjs/shared';
-import { isComputed, isSignal } from '@estjs/signals';
-import { provide } from '../provide';
-import { createScope, disposeScope, getActiveScope, onCleanup, runWithScope } from '../scope';
-import { onUpdate } from '../lifecycle';
-import { insert } from '../dom';
-import { SUSPENSE_COMPONENT } from '../constants';
-import type { AnyNode } from '../types';
+import { effect, isSignal, shallowSignal, untrack } from '@estjs/signals';
+import {
+  createScope,
+  disposeScope,
+  getActiveScope,
+  getHydrationKey,
+  holdMounts,
+  onCleanup,
+  provide,
+  releaseMounts,
+  runWithScope,
+  withHydrationPrefix,
+} from '../scope';
+import { hydrationBridge } from '../hydration/bridge';
+import { flattenNodes } from '../insert';
+import { type AnyNode, SUSPENSE_COMPONENT } from '../constants';
 
-/**
- * Deeply resolve a node-ish value for insertion: unwrap thunks and
- * signals/computed at every level, and recurse into arrays so nested
- * `() => signal` / signal entries become concrete nodes/values. `insert()`
- * then normalizes the result into DOM nodes.
- */
 export function resolveNodeValue(value: unknown): unknown {
   let current = value;
-
-  while (isFunction(current)) {
-    current = (current as Function)();
-  }
-
-  if (isSignal(current) || isComputed(current)) {
-    return resolveNodeValue((current as any).value);
-  }
-
-  if (isArray(current)) {
-    return current.map((item) => resolveNodeValue(item));
-  }
-
+  while (isFunction(current)) current = (current as Function)();
+  if (isSignal(current)) return resolveNodeValue((current as any).value);
+  if (isArray(current)) return current.map((item) => resolveNodeValue(item));
   return current;
 }
 
 export interface SuspenseProps {
-  /**
-   * The content to render. Any renderable value (elements, components,
-   * thunks, signals, arrays — see {@link AnyNode}); a Promise defers
-   * rendering until it resolves.
-   */
   children?: AnyNode | Promise<AnyNode>;
-  /** Fallback content to display while children is loading (Promise pending). */
   fallback?: AnyNode;
-  /** Optional key for reconciliation. */
-  key?: string;
+  timeout?: number;
 }
 
 export const SuspenseContext = Symbol('SuspenseContext');
@@ -58,50 +44,52 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+function unwrapSinglePromise(value: unknown): unknown {
+  if (isArray(value) && value.length === 1 && isPromise(value[0])) return value[0];
+  return value;
+}
+
+const enum SuspenseState {
+  Idle = 0,
+  Fallback = 1,
+  Content = 2,
+}
+
 /**
- * Suspense — handles async content with a fallback UI.
- *
- * Rendering model: content is built offscreen into the Suspense fragment
- * first. If async resources register during
- * that mount, the content nodes are parked in an offscreen fragment while
- * fallback is shown. When all resources settle, content is moved back in one
- * step. No "insert → remove → re-insert" dance — content is moved at most once.
- *
- * Wrapper-free: the boundary is a `<!--suspense-->…<!--/suspense-->` comment
- * pair, not a `display:contents` div.
- *
- * @example
- * ```tsx
- * <Suspense fallback={<div>Loading...</div>}>{asyncContent}</Suspense>
- * ```
+ * Classless Suspense boundary returning a Reactive Child thunk for `insert()`.
+ * Preserves content nodes and scopes across fallback switches without extra
+ * comment anchors or `onUpdate` / `childrenDesc?.get` workarounds.
  */
-export function Suspense(props: SuspenseProps): Node {
-  // SSR: render the fallback, deterministic, never touch DOM. The fallback
-  // may be any AnyNode; the SSR serializer handles non-Node leaves, so the
-  // cast only widens the local return type.
+export function Suspense(props: SuspenseProps): () => AnyNode {
   if (!isBrowser()) {
-    return (props.fallback ?? '') as Node;
+    return (props.fallback ?? '') as unknown as () => AnyNode;
   }
 
   const owner = getActiveScope();
-  const start = document.createComment('suspense');
-  const end = document.createComment('/suspense');
-  const frag = document.createDocumentFragment();
-  frag.append(start, end);
+  const hydrationBoundaryKey = hydrationBridge.active ? getHydrationKey() : null;
+  const withContentPrefix = <T>(fn: () => T): T =>
+    hydrationBoundaryKey !== null && hydrationBridge.active
+      ? withHydrationPrefix(`${hydrationBoundaryKey}.`, fn)
+      : fn();
+  const withFallbackPrefix = <T>(fn: () => T): T =>
+    hydrationBoundaryKey !== null && hydrationBridge.active
+      ? withHydrationPrefix(`${hydrationBoundaryKey}f.`, fn)
+      : fn();
+  const view = shallowSignal<AnyNode[]>([]);
 
+  let state = SuspenseState.Idle;
   let mounted = true;
   let pending = 0;
   let mounting = false;
   let boundaryVersion = 0;
   let currentChildren: SuspenseProps['children'] | null = null;
+  let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Content: a child scope + its nodes live between `start` and `end` in the
-  // fragment. When fallback is shown, the nodes move to `parked`.
   let contentScope: ReturnType<typeof createScope> | null = null;
-  let parked: DocumentFragment | null = null;
-
-  // Fallback: transient, destroyed when content is restored.
+  let contentNodes: AnyNode[] | null = null;
   let fallbackScope: ReturnType<typeof createScope> | null = null;
+  let fallbackNodes: AnyNode[] | null = null;
+  let parked = false;
 
   let resolved: AnyNode | AnyNode[] | null = null;
   let hasResolved = false;
@@ -109,43 +97,36 @@ export function Suspense(props: SuspenseProps): Node {
   type PendingRelease = (() => void) & { active: boolean };
   let manualReleases: PendingRelease[] = [];
 
-  // ── DOM helpers ──────────────────────────────────────────────────────────
-
-  /** Move every node between `start` and `end` into an offscreen fragment. */
-  const parkContent = (): void => {
-    const off = document.createDocumentFragment();
-    while (end.previousSibling && end.previousSibling !== start) {
-      off.prepend(end.previousSibling);
-    }
-    parked = off;
+  const clearFallbackTimer = (): void => {
+    if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+    fallbackTimer = null;
   };
 
-  /** Move parked nodes back before `end`, then clear the parked fragment. */
-  const restoreContent = (): void => {
-    if (!parked) return;
-    // `end` may now live in the host (framework moved frag children). Always
-    // target its current parent, falling back to the original fragment.
-    const parent = end.parentNode ?? frag;
-    while (parked.firstChild) {
-      parent.insertBefore(parked.firstChild, end);
-    }
-    parked = null;
+  const hasFallbackProp = (): boolean => {
+    const desc = Object.getOwnPropertyDescriptor(props, 'fallback');
+    return !!desc?.get || props.fallback != null;
   };
 
   const mountFallback = (): void => {
-    if (props.fallback == null || fallbackScope) return;
+    if (fallbackScope || !hasFallbackProp()) return;
     fallbackScope = createScope(owner);
-    runWithScope(fallbackScope, () => {
-      // Lazy-parent: same pattern as For/Portal. Before flush `end.parentNode`
-      // is the fragment; after flush it's the real host.
-      insert(end.parentNode ?? frag, () => resolveNodeValue(props.fallback) as AnyNode, end);
-    });
+    fallbackNodes = runWithScope(fallbackScope, () =>
+      withFallbackPrefix(() => {
+        const fb = props.fallback;
+        if (fb == null) return [];
+        const val = resolveNodeValue(fb);
+        return val == null || val === false ? [] : flattenNodes(val);
+      }),
+    );
+    view.value = fallbackNodes;
   };
 
   const disposeFallback = (): void => {
-    if (!fallbackScope) return;
-    disposeScope(fallbackScope);
-    fallbackScope = null;
+    if (fallbackScope) {
+      disposeScope(fallbackScope);
+      fallbackScope = null;
+    }
+    fallbackNodes = null;
   };
 
   const disposeContent = (): void => {
@@ -153,22 +134,54 @@ export function Suspense(props: SuspenseProps): Node {
       disposeScope(contentScope);
       contentScope = null;
     }
-    if (parked) {
-      while (parked.firstChild) parked.firstChild.remove();
-      parked = null;
+    contentNodes = null;
+    parked = false;
+  };
+
+  const showFallback = (): void => {
+    if (state === SuspenseState.Fallback && (parked || fallbackScope || !hasFallbackProp())) {
+      return;
     }
+    if (mounting) return;
+
+    const timeout = props.timeout ?? 0;
+    if (pending > 0 && state === SuspenseState.Content && timeout > 0) {
+      if (fallbackTimer === null) {
+        const version = boundaryVersion;
+        fallbackTimer = setTimeout(() => {
+          fallbackTimer = null;
+          if (!mounted || version !== boundaryVersion || pending === 0 || parked) return;
+          parked = true;
+          mountFallback();
+          state = SuspenseState.Fallback;
+        }, timeout);
+      }
+      return;
+    }
+
+    parked = true;
+    mountFallback();
+    state = SuspenseState.Fallback;
   };
 
   const mountContent = (children: AnyNode | AnyNode[]): void => {
     const scope = createScope(owner);
+    holdMounts(scope);
     mounting = true;
     contentScope = scope;
     try {
       runWithScope(scope, () => {
-        insert(end.parentNode ?? frag, () => resolveNodeValue(children) as AnyNode, end);
+        effect(() => {
+          runWithScope(scope, () => {
+            const val = resolveNodeValue(children);
+            contentNodes = val == null || val === false ? [] : flattenNodes(val);
+            if (!mounting && !parked && !pending) view.value = contentNodes;
+          });
+        });
       });
     } catch (error) {
       if (contentScope === scope) contentScope = null;
+      contentNodes = null;
       disposeScope(scope);
       pending = 0;
       manualReleases = [];
@@ -177,46 +190,48 @@ export function Suspense(props: SuspenseProps): Node {
     } finally {
       mounting = false;
     }
-    // A resource registered synchronously during mount — park content.
+
     if (pending && !parked) {
-      parkContent();
-      mountFallback();
+      showFallback();
+    } else if (!pending) {
+      view.value = contentNodes ?? [];
+      releaseMounts(scope);
+      state = SuspenseState.Content;
     }
-  };
-
-  // ── State transitions ────────────────────────────────────────────────────
-
-  const showFallback = (): void => {
-    if (parked) return; // already showing fallback
-    if (mounting) return; // mountContent will reconcile
-    parkContent();
-    mountFallback();
   };
 
   const showContent = (): void => {
-    if (!parked) return;
+    if (pending > 0) return;
+    clearFallbackTimer();
 
-    const hasSyncChildren = currentChildren != null && !isPromise(currentChildren);
-    if (contentScope == null && !hasResolved && !hasSyncChildren) return;
-
-    disposeFallback();
-    restoreContent();
-
-    // First time: mount the resolved value (Promise path)
-    // On the Promise path contentScope was never created — we must mount now.
-    // On the sync-resource path (register during mount), contentScope exists but
-    // its nodes were parked; restoring covers it (the `contentScope != null`
-    // check above would be true, so we don't enter here).
-    if (!contentScope) {
+    if (isPromise(currentChildren)) {
       if (hasResolved) {
-        mountContent(resolved);
-      } else if (hasSyncChildren) {
-        mountContent(currentChildren as AnyNode);
+        const nextChildren = resolved;
+        resolved = null;
+        hasResolved = false;
+        disposeFallback();
+        disposeContent();
+        currentChildren = nextChildren;
+        mountContent(nextChildren);
+        return;
       }
+      if (fallbackScope) state = SuspenseState.Fallback;
+      return;
     }
-  };
 
-  // ── Context (created before children handling so register() is available) ─
+    if (!parked) {
+      if (contentScope) releaseMounts(contentScope);
+      state = contentScope !== null ? SuspenseState.Content : SuspenseState.Idle;
+      return;
+    }
+
+    if (contentScope == null) return;
+    parked = false;
+    disposeFallback();
+    view.value = contentNodes ?? [];
+    releaseMounts(contentScope);
+    state = SuspenseState.Content;
+  };
 
   const addPending = (version = boundaryVersion): PendingRelease => {
     pending++;
@@ -270,66 +285,98 @@ export function Suspense(props: SuspenseProps): Node {
 
   provide(SuspenseContext, ctx);
 
-  const renderChildren = (children: SuspenseProps['children']): void => {
+  effect(() => {
+    const scope = createScope(owner);
+    holdMounts(scope);
     const version = ++boundaryVersion;
-
-    currentChildren = children ?? null;
+    clearFallbackTimer();
+    disposeContent();
+    disposeFallback();
+    state = SuspenseState.Idle;
     pending = 0;
     resolved = null;
     hasResolved = false;
     manualReleases = [];
 
-    disposeContent();
-    disposeFallback();
-
-    if (isPromise(children)) {
-      children
-        .then((value) => {
-          if (!mounted || version !== boundaryVersion) return;
-          resolved = value as AnyNode | AnyNode[];
-          hasResolved = true;
-        })
-        .catch(() => {
-          /* handled by register() */
-        });
-      ctx.register(children);
-    } else if (children != null) {
-      mountContent(children as AnyNode);
-    } else if (props.fallback != null) {
-      showFallback();
+    let raw: SuspenseProps['children'];
+    try {
+      raw = runWithScope(scope, () => withContentPrefix(() => props.children));
+    } catch (error) {
+      disposeScope(scope);
+      throw error;
     }
-  };
 
-  // ── Initial render / prop updates ────────────────────────────────────────
+    untrack(() => {
+      const children = unwrapSinglePromise(raw) as SuspenseProps['children'];
+      currentChildren = children ?? null;
+      if (isPromise(children)) {
+        disposeScope(scope);
+        children
+          .then((value) => {
+            if (!mounted || version !== boundaryVersion) return;
+            resolved = value as AnyNode | AnyNode[];
+            hasResolved = true;
+          })
+          .catch(() => {});
+        ctx.register(children);
+        return;
+      }
+      if (children == null) {
+        disposeScope(scope);
+        if (hasFallbackProp()) showFallback();
+        else view.value = [];
+        return;
+      }
 
-  renderChildren(props.children);
-  onUpdate(() => renderChildren(props.children));
+      mounting = true;
+      contentScope = scope;
+      try {
+        runWithScope(scope, () => {
+          effect(() => {
+            runWithScope(scope, () => {
+              const val = withContentPrefix(() => resolveNodeValue(children));
+              contentNodes = val == null || val === false ? [] : flattenNodes(val);
+              if (!mounting && !parked && !pending) view.value = contentNodes;
+            });
+          });
+        });
+      } catch (error) {
+        if (contentScope === scope) contentScope = null;
+        contentNodes = null;
+        disposeScope(scope);
+        pending = 0;
+        manualReleases = [];
+        boundaryVersion++;
+        throw error;
+      } finally {
+        mounting = false;
+      }
 
-  // ── Cleanup ──────────────────────────────────────────────────────────────
+      if (pending && !parked) {
+        showFallback();
+      } else if (!pending) {
+        view.value = contentNodes ?? [];
+        releaseMounts(scope);
+        state = SuspenseState.Content;
+      }
+    });
+  });
 
   onCleanup(() => {
     mounted = false;
+    state = SuspenseState.Idle;
+    clearFallbackTimer();
     pending = 0;
     resolved = null;
-    if (contentScope) disposeScope(contentScope);
-    if (fallbackScope) disposeScope(fallbackScope);
-    contentScope = fallbackScope = null;
-    parked = null;
-    start.remove();
-    end.remove();
+    disposeContent();
+    disposeFallback();
   });
 
-  return frag;
+  return () => view.value;
 }
 
 /*@__PURE__*/ Object.assign(Suspense, { [SUSPENSE_COMPONENT]: true });
 
-/**
- * Check if a node is a Suspense component.
- *
- * @param node - Node to check.
- * @returns {boolean} True if node is a Suspense.
- */
 export function isSuspense(node: unknown): boolean {
   return !!node && !!node[SUSPENSE_COMPONENT];
 }

@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "es2016",
+    "target": "ES2022",
     "jsx": "preserve",
     "jsxImportSource": "essor",
     "lib": ["ES2022", "DOM"],

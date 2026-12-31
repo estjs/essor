@@ -6,7 +6,7 @@
 
 ## 为什么会导出它们
 
-Babel 插件将 JSX 编译为普通 JavaScript,这些代码在运行时必须从 `@estjs/server` `import` 这些辅助函数,因此它们必须出现在包的导出面上——可被 import 并不代表它们是公开 API。
+Babel 插件将 JSX 编译为普通 JavaScript,这些代码在运行时必须从 `essor/server` `import` 这些辅助函数,因此它们必须出现在包的导出面上——可被 import 并不代表它们是公开 API。
 
 其中许多辅助函数依赖与编译器之间的信任契约:例如 `render()` 会**原样拼接**字符串槽位,前提是每个槽位已由编译期选定的辅助函数完成转义。手动调用它们并传入用户输入会绕过该契约,可能重新引入 XSS。
 
@@ -30,8 +30,8 @@ Babel 插件将 JSX 编译为普通 JavaScript,这些代码在运行时必须从
 | `resolve` | 在组件边界序列化组件返回值:递归处理数组/thunk,对裸字符串转义,返回普通字符串。 |
 | `escapeHTML` | 将字符串中的 HTML 特殊字符转义为实体引用(从 `@estjs/shared` 重导出)。 |
 | `injectHydrationKeys` | 向已渲染的 HTML 内容添加 hydration 属性(`data-hk` 等)。 |
-| `getHydrationKey` | 从每请求计数器返回下一个 hydration key(从 `@estjs/template` 重导出)。 |
-| `resetHydrationKey` | 重置 hydration key 计数器(从 `@estjs/template` 重导出)。 |
+| `getHydrationKey` | 从每请求计数器返回下一个 hydration key(从 `essor` 重导出)。 |
+| `resetHydrationKey` | 重置 hydration key 计数器(从 `essor` 重导出)。 |
 | `TELEPORT_CALLSITE_ANCHOR` / `TELEPORT_BLOCK_START` / `TELEPORT_BLOCK_END` | SSR `Portal` 使用的注释标记常量,用于标记 teleport 调用位置和被传送的内容块。 |
 
 ## 手写代码应该用什么

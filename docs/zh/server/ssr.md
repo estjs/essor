@@ -13,7 +13,7 @@
 Essor 提供了 `renderToString` 函数来将组件渲染为 HTML 字符串。
 
 ```typescript
-import { renderToString } from '@estjs/server';
+import { renderToString } from 'essor/server';
 
 function App({ title }) {
   return (

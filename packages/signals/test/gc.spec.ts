@@ -1,5 +1,5 @@
 import { type ComputedRef, computed, effect, effectScope, reactive, signal, toRaw } from '../src';
-import { getDepFromReactive } from '../src/dep';
+import { getDepFromReactive } from '../src/reactive';
 
 describe.skipIf(!global.gc)('reactivity/gc', () => {
   const gc = () => {
@@ -11,7 +11,6 @@ describe.skipIf(!global.gc)('reactivity/gc', () => {
     });
   };
 
-  // #9233
   it.todo('should release computed cache', async () => {
     const src = signal<{} | undefined>({});
     // @ts-expect-error ES2021 API

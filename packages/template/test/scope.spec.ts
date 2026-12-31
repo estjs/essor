@@ -1,12 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, effect, getCurrentScope, signal } from '@estjs/signals';
-import { createScope, disposeScope, runWithScope, setActiveScope } from '../src/scope';
+import { onDestroy, onMount, provide } from '../src/scope';
+import {
+  type Scope,
+  createScope,
+  disposeScope,
+  getActiveScope,
+  runWithScope,
+  setActiveScope,
+} from '../src/scope';
+import { createApp } from '../src/renderer';
 import { createComponent } from '../src/component';
-import { child, insert, next } from '../src/dom';
-import { patchAttr } from '../src/operations';
-import { createApp, template } from '../src/renderer';
-import { type Scope, getActiveScope } from '../src/scope';
-import { memoEffect } from '../src/binding';
+import { child, memoEffect, next, template } from '../src/dom';
+import { insert } from '../src/insert';
+import { patchAttr } from '../src/patch';
 describe('scope effectScope bridge', () => {
   afterEach(() => {
     setActiveScope(null);
@@ -91,6 +98,39 @@ describe('scope effectScope bridge', () => {
     expect(scopedChild.parent).toBeNull();
     expect(scopedChild.isDestroyed).toBe(true);
     disposeScope(parent);
+  });
+
+  it('disposes the whole scope tree even when reactive cleanup throws', () => {
+    const parent = createScope(null);
+    const failing = createScope(parent);
+    const sibling = createScope(parent);
+    const failure = new Error('child cleanup failed');
+    const parentDestroyed = vi.fn();
+    const siblingDestroyed = vi.fn();
+
+    runWithScope(parent, () => {
+      onDestroy(parentDestroyed);
+      effect(() => () => {
+        throw new Error('parent cleanup failed');
+      });
+    });
+    runWithScope(failing, () => {
+      provide('value', 1);
+      effect(() => () => {
+        throw failure;
+      });
+    });
+    runWithScope(sibling, () => onDestroy(siblingDestroyed));
+
+    expect(() => disposeScope(parent)).toThrow(failure);
+    expect(siblingDestroyed).toHaveBeenCalledOnce();
+    expect(parentDestroyed).toHaveBeenCalledOnce();
+    expect(failing.parent).toBeNull();
+    expect(failing.provides).toBeNull();
+    expect(sibling.parent).toBeNull();
+    expect((parent as any).children ?? []).toHaveLength(0);
+    expect(parent.effectScope.active).toBe(false);
+    expect(() => disposeScope(parent)).not.toThrow();
   });
 
   it('syncs setActiveScope with the active effectScope for direct stack manipulation', () => {
@@ -271,6 +311,30 @@ describe('scope effectScope bridge', () => {
       expect(altPatches).toBe(7);
     } finally {
       app?.unmount();
+    }
+  });
+
+  it('warns when lifecycle hooks are registered outside a scope and handles mounted-scope errors', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      onMount(() => {});
+      onDestroy(() => {});
+      expect(errSpy).toHaveBeenCalledTimes(2);
+
+      const scope = createScope(null);
+      scope.isMounted = true;
+      runWithScope(scope, () => {
+        onMount(() => {
+          throw new Error('sync mount boom');
+        });
+        onMount(() => Promise.reject(new Error('async mount boom')));
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(errSpy.mock.calls.length).toBeGreaterThanOrEqual(4);
+      disposeScope(scope);
+    } finally {
+      errSpy.mockRestore();
     }
   });
 });

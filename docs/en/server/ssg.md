@@ -11,7 +11,7 @@ Unlike SSR, which dynamically generates HTML on every request, SSG generates HTM
 In SSG/SSR mode, Essor provides `createSSRComponent` to render a component subtree to an HTML string.
 
 ```typescript
-import { createSSRComponent } from '@estjs/server';
+import { createSSRComponent } from 'essor/server';
 
 function Header() {
   return <header>My Site Header</header>;

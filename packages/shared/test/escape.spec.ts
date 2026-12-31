@@ -1,4 +1,4 @@
-import { escapeHTML, escapeHTMLComment, getEscapedCssVarName } from '../src';
+import { escapeHTML, escapeRCDATA, isUnsafeUrl } from '../src';
 
 describe('escape Utils', () => {
   describe('escapeHTML', () => {
@@ -48,95 +48,74 @@ describe('escape Utils', () => {
       expect(escapeHTML({})).toContain('[object Object]');
     });
   });
+});
 
-  describe('escapeHTMLComment', () => {
-    const testCases = [
-      { input: '<!-- comment -->', expected: ' comment ' },
-      { input: 'text <!-- comment --> text', expected: 'text  comment  text' },
-      { input: '<!-- outer <!-- inner --> outer -->', expected: ' outer  inner  outer ' },
-      { input: '', expected: '' },
-      { input: 'normal text', expected: 'normal text' },
-      { input: '--!> comment', expected: ' comment' },
-      { input: '<!- comment', expected: '<!- comment' },
-      { input: '-> comment', expected: ' comment' },
+// Security invariants are intentionally phrased in terms of parser delimiters,
+// rather than snapshots, so future escaping changes cannot reintroduce a sink.
+describe('security properties', () => {
+  const sampleStrings = (() => {
+    let state = 0x5eed1234;
+    const nextInt = (max: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % max;
+    };
+    const alphabet = '<>&"\'!-/?=\u0000\u0009\u000A\u000D\u001F\u007FaAzZ09 ';
+    const samples = [
+      '',
+      'plain text',
+      '<>&"\'',
+      '<!--',
+      '-->',
+      '--!>',
+      '<!--<!----!>-->',
+      '</script><img src=x onerror=alert(1)>',
+      '&amp;&lt;&gt;&quot;&#39;&unknown;',
     ];
+    for (let run = 0; run < 100; run++) {
+      const length = nextInt(40);
+      let value = '';
+      for (let index = 0; index < length; index++) {
+        value += alphabet[nextInt(alphabet.length)];
+      }
+      samples.push(value);
+    }
+    return samples;
+  })();
 
-    testCases.forEach(({ input, expected }) => {
-      it(`should escapeHTML comment '${input}' to '${expected}'`, () => {
-        expect(escapeHTMLComment(input)).toBe(expected);
-      });
-    });
-
-    it('should strip all comment markers', () => {
-      const input = '<!--->test<!---->more-->text';
-      const result = escapeHTMLComment(input);
-      expect(result).not.toContain('<!--');
-      expect(result).not.toContain('-->');
-    });
-
-    it('should handle multiple comment markers in sequence', () => {
-      const input = '<!--<!----!>text-->';
-      expect(escapeHTMLComment(input)).not.toContain('<!--');
-    });
-
-    it('should preserve text between comment markers', () => {
-      const input = 'start<!-- middle -->end';
-      const result = escapeHTMLComment(input);
-      expect(result).toContain('start');
-      expect(result).toContain('middle');
-      expect(result).toContain('end');
-    });
+  it('never emits a raw HTML delimiter from arbitrary text', () => {
+    for (const input of sampleStrings) {
+      const output = escapeHTML(input);
+      expect(output).not.toMatch(/[<>"']/);
+      expect(output).not.toMatch(/&(?!amp;|quot;|#39;|lt;|gt;)/);
+    }
   });
 
-  describe('getEscapedCssVarName', () => {
-    const testCases = [
-      { key: 'foo bar', doubleEscape: false, expected: 'foo\\ bar' },
-      { key: 'foo@bar', doubleEscape: false, expected: 'foo\\@bar' },
-      { key: 'foo:bar', doubleEscape: false, expected: 'foo\\:bar' },
-      { key: 'foo bar', doubleEscape: true, expected: 'foo\\\\ bar' },
-      { key: 'foo@bar', doubleEscape: true, expected: 'foo\\\\@bar' },
-      { key: 'foo:bar', doubleEscape: true, expected: 'foo\\\\:bar' },
-      { key: 'foobar', doubleEscape: false, expected: 'foobar' },
-      { key: 'foo-bar', doubleEscape: false, expected: 'foo-bar' },
-      { key: '', doubleEscape: false, expected: '' },
+  it('never emits a raw RCDATA closing delimiter', () => {
+    for (const input of sampleStrings) {
+      const output = escapeRCDATA(input);
+      expect(output).not.toContain('<');
+    }
+  });
+
+  it('rejects javascript and vbscript URLs despite ASCII controls', () => {
+    const controlCases = [
+      '',
+      '\u0000',
+      '\t\n\r ',
+      '\u0001\u000B\u000C\u001F\u007F',
+      ...sampleStrings.map((sample) => sample.replaceAll(/[^\u0000-\u0020\u007F]/g, '')),
     ];
+    for (const insertion of controlCases) {
+      expect(isUnsafeUrl(`java${insertion}script:alert(1)`)).toBe(true);
+      expect(isUnsafeUrl(`vb${insertion}script:alert(1)`)).toBe(true);
+    }
+  });
 
-    testCases.forEach(({ key, doubleEscape, expected }) => {
-      it(`should escapeHTML CSS var name '${key}' (doubleEscape: ${doubleEscape}) to '${expected}'`, () => {
-        expect(getEscapedCssVarName(key, doubleEscape)).toEqual(expected);
-      });
-    });
-
-    it('should escape all special CSS characters', () => {
-      const specialChars = ' !"#$%&\'()*+,./:;<=>?@[\\]^`{|}~';
-      const result = getEscapedCssVarName(specialChars, false);
-      expect(result).toContain('\\');
-    });
-
-    it('should handle double quotes specifically', () => {
-      const input = 'foo"bar';
-      const single = getEscapedCssVarName(input, false);
-      const double = getEscapedCssVarName(input, true);
-      expect(double.length).toBeGreaterThan(single.length);
-    });
-
-    it('should not escape hyphens', () => {
-      const input = 'foo-bar-baz';
-      expect(getEscapedCssVarName(input, false)).toBe('foo-bar-baz');
-    });
-
-    it('should not escape alphanumeric characters', () => {
-      const input = 'abc123XYZ';
-      expect(getEscapedCssVarName(input, false)).toBe('abc123XYZ');
-    });
-
-    it('should handle mixed content', () => {
-      const input = 'my var:value';
-      const result = getEscapedCssVarName(input, false);
-      expect(result).toContain('\\');
-      expect(result).toContain('my');
-      expect(result).toContain('var');
-      expect(result).toContain('value');
-    });
+  it('rejects markup-bearing data MIME types and accepts image data', () => {
+    for (const mime of ['text/html', 'text/xml', 'application/xml', 'image/svg+xml']) {
+      expect(isUnsafeUrl(`data:${mime},payload`)).toBe(true);
+    }
+    expect(isUnsafeUrl('data:image/png;base64,AAAA')).toBe(false);
+    expect(isUnsafeUrl('data:text/plain,payload')).toBe(false);
   });
 });

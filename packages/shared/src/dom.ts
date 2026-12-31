@@ -1,177 +1,150 @@
 /**
- * Make a map and return a function for checking if a key
- * is in that map.
- * IMPORTANT: all calls of this function must be prefixed with
- * \/\*#\_\_PURE\_\_\*\/
- * So that rollup can tree-shake them if necessary.
+ * DOM tag/attribute/event policy, URL XSS guards, and live wire protocol constants.
  */
 
-import { error } from './logger';
-import { hasOwn } from './base';
+import { makeMap } from './base';
 
-/**
- * Creates a lookup map function from a comma-separated string.
- *
- * @param str - Comma-separated string of keys.
- * @returns {(key: string) => boolean} A function that checks if a key exists in the map.
- */
-/*#__NO_SIDE_EFFECTS__*/
-export function makeMap(str: string): (key: string) => boolean {
-  const map = Object.create(null);
-  for (const key of str.split(',')) {
-    map[key] = 1;
-  }
-  return (val) => val in map;
+export const isOn = (key: string): boolean =>
+  key.charCodeAt(0) === 111 /* o */ &&
+  key.charCodeAt(1) === 110 /* n */ &&
+  key.charCodeAt(2) >= 65 &&
+  key.charCodeAt(2) <= 90;
+
+/** Unambiguous DOM styling/identity attributes eligible for single-root component fallthrough. */
+export function isFallthroughAttr(key: string): boolean {
+  return (
+    key === 'class' ||
+    key === 'className' ||
+    key === 'style' ||
+    key === 'id' ||
+    key === 'role' ||
+    key === 'tabIndex' ||
+    key === 'tabindex' ||
+    key.startsWith('aria-') ||
+    key.startsWith('data-')
+  );
 }
 
-/**
- * On the client we only need to offer special cases for boolean attributes that
- * have different names from their corresponding dom properties:
- * - itemscope -> N/A
- * - allowfullscreen -> allowFullscreen
- * - formnovalidate -> formNoValidate
- * - ismap -> isMap
- * - nomodule -> noModule
- * - novalidate -> noValidate
- * - readonly -> readOnly
- */
+/** Returns true if `props` contains any own key eligible for single-root fallthrough. */
+export function hasFallthroughCandidate(props: object, includeRef = false): boolean {
+  for (const key of Reflect.ownKeys(props)) {
+    if (typeof key === 'string' && ((includeRef && key === 'ref') || isFallthroughAttr(key))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Live compile/hydration protocol constants (Solid 1 single-marker model).
+export const SLOT_OPEN = '<!--$-->' as const;
+export const SLOT_CLOSE = '<!--/-->' as const;
+export const SPREAD_NAME = '_$spread$' as const;
+
 const specialBooleanAttrs =
   'itemscope,allowfullscreen,formnovalidate,ismap,nomodule,novalidate,readonly';
-let _specialBoolMap: ((key: string) => boolean) | undefined;
-export const isSpecialBooleanAttr = (key: string): boolean =>
-  (_specialBoolMap || (_specialBoolMap = makeMap(specialBooleanAttrs)))(key);
 
-/**
- * The full list is needed during SSR to produce the correct initial markup.
- */
-let _boolMap: ((key: string) => boolean) | undefined;
-export const isBooleanAttr = (key: string): boolean =>
-  (
-    _boolMap ||
-    (_boolMap = makeMap(
-      `${specialBooleanAttrs},async,autofocus,autoplay,controls,default,defer,disabled,hidden,inert,loop,open,required,reversed,scoped,seamless,checked,muted,multiple,selected`,
-    ))
-  )(key);
+export const isBooleanAttr: (key: string) => boolean = /*@__PURE__*/ makeMap(
+  `${specialBooleanAttrs},async,autofocus,autoplay,controls,default,defer,disabled,hidden,inert,loop,open,required,reversed,scoped,seamless,checked,muted,multiple,selected`,
+);
 
-/**
- * Boolean attributes should be included if the value is truthy or ''.
- * e.g. `<select multiple>` compiles to `{ multiple: '' }`
- *
- * @param value - The value to check.
- * @returns True if the attribute should be included.
- */
 export function includeBooleanAttr(value: unknown): boolean {
   return !!value || value === '';
 }
 
-const unsafeAttrCharRE = /[\t\n\f "'/=>]/;
-const attrValidationCache: Record<string, boolean> = {};
+const unsafeAttrCharRE = /[\t\n\f\r "'/<=>]/;
+const MAX_ATTR_CACHE_SIZE = 1000;
 
-/**
- * Checks whether an attribute name is safe to render during SSR.
- *
- * @param name - The attribute name to check.
- * @returns True if the attribute name is safe.
- */
-export function isSSRSafeAttrName(name: string): boolean {
-  if (hasOwn(attrValidationCache, name)) {
-    return attrValidationCache[name];
+const urlAttributes = new Set([
+  'href',
+  'src',
+  'xlink:href',
+  'action',
+  'formaction',
+  'poster',
+  'data',
+]);
+
+// Raw-name cache packs unsafeName/drop/boolean/url bits so SSR attr safety and
+// URL checks share a single lookup without repeated toLowerCase() or regex scans.
+const enum AttrMeta {
+  Unsafe = 1,
+  Drop = 2,
+  Boolean = 4,
+  Url = 8,
+}
+const attrMetaCache = new Map<string, number>();
+
+function getAttrMeta(name: string): number {
+  const cached = attrMetaCache.get(name);
+  if (cached !== undefined) return cached;
+
+  const lower = name.toLowerCase();
+  const unsafe = name === '' || unsafeAttrCharRE.test(name);
+  let meta = unsafe ? AttrMeta.Unsafe : 0;
+
+  if (
+    unsafe ||
+    lower.startsWith('on') ||
+    lower === 'innerhtml' ||
+    lower === 'outerhtml' ||
+    lower === 'srcdoc'
+  ) {
+    meta |= AttrMeta.Drop;
+  } else if (isBooleanAttr(lower)) {
+    meta |= AttrMeta.Boolean;
+  } else if (urlAttributes.has(lower)) {
+    meta |= AttrMeta.Url;
   }
-  const isUnsafe = unsafeAttrCharRE.test(name);
-  if (isUnsafe) {
-    if (__DEV__) {
-      error(`unsafe attribute name: ${name}`);
-    }
-  }
-  return (attrValidationCache[name] = !isUnsafe);
+
+  if (attrMetaCache.size < MAX_ATTR_CACHE_SIZE) attrMetaCache.set(name, meta);
+  return meta;
 }
 
-export const propsToAttrMap: Record<string, string | undefined> = {
-  acceptCharset: 'accept-charset',
-  className: 'class',
-  htmlFor: 'for',
-  httpEquiv: 'http-equiv',
-};
+export const isDroppedAttr = (name: string): boolean => (getAttrMeta(name) & AttrMeta.Drop) !== 0;
 
-/**
- * Known attributes, this is used for stringification of runtime static nodes
- * so that we don't stringify bindings that cannot be set from HTML.
- * Don't also forget to allow `data-*` and `aria-*`!
- * Generated from https://developer.mozilla.org/en-US/docs/Web/HTML/Attributes
- */
-let _knownHtmlMap: ((key: string) => boolean) | undefined;
-export const isKnownHtmlAttr = (key: string): boolean => {
-  return (
-    _knownHtmlMap ||
-    (_knownHtmlMap = makeMap(
-      'accept,accept-charset,accesskey,action,align,allow,alt,async,' +
-        'autocapitalize,autocomplete,autofocus,autoplay,background,bgcolor,' +
-        'border,buffered,capture,challenge,charset,checked,cite,class,code,' +
-        'codebase,color,cols,colspan,content,contenteditable,contextmenu,controls,' +
-        'coords,crossorigin,csp,data,datetime,decoding,default,defer,dir,dirname,' +
-        'disabled,download,draggable,dropzone,enctype,enterkeyhint,for,form,' +
-        'formaction,formenctype,formmethod,formnovalidate,formtarget,headers,' +
-        'height,hidden,high,href,hreflang,http-equiv,icon,id,importance,inert,integrity,' +
-        'ismap,itemprop,keytype,kind,label,lang,language,loading,list,loop,low,' +
-        'manifest,max,maxlength,minlength,media,min,multiple,muted,name,novalidate,' +
-        'open,optimum,pattern,ping,placeholder,poster,preload,radiogroup,readonly,' +
-        'referrerpolicy,rel,required,reversed,rows,rowspan,sandbox,scope,scoped,' +
-        'selected,shape,size,sizes,slot,span,spellcheck,src,srcdoc,srclang,srcset,' +
-        'start,step,style,summary,tabindex,target,title,translate,type,usemap,' +
-        'value,width,wrap',
-    ))
-  )(key);
-};
+/** Pure check for whether an attribute name is safe to emit in SSR markup. */
+export function isSSRSafeAttrName(name: string): boolean {
+  return (getAttrMeta(name) & AttrMeta.Unsafe) === 0;
+}
 
-let _knownSvgMap: ((key: string) => boolean) | undefined;
-export const isKnownSvgAttr = (key: string): boolean => {
-  return (
-    _knownSvgMap ||
-    (_knownSvgMap = makeMap(
-      'xmlns,accent-height,accumulate,additive,alignment-baseline,alphabetic,amplitude,' +
-        'arabic-form,ascent,attributeName,attributeType,azimuth,baseFrequency,' +
-        'baseline-shift,baseProfile,bbox,begin,bias,by,calcMode,cap-height,class,' +
-        'clip,clipPathUnits,clip-path,clip-rule,color,color-interpolation,' +
-        'color-interpolation-filters,color-profile,color-rendering,' +
-        'contentScriptType,contentStyleType,crossorigin,cursor,cx,cy,d,decelerate,' +
-        'descent,diffuseConstant,direction,display,divisor,dominant-baseline,dur,dx,' +
-        'dy,edgeMode,elevation,enable-background,end,exponent,fill,fill-opacity,' +
-        'fill-rule,filter,filterRes,filterUnits,flood-color,flood-opacity,' +
-        'font-family,font-size,font-size-adjust,font-stretch,font-style,' +
-        'font-variant,font-weight,format,from,fr,fx,fy,g1,g2,glyph-name,' +
-        'glyph-orientation-horizontal,glyph-orientation-vertical,glyphRef,' +
-        'gradientTransform,gradientUnits,hanging,height,href,hreflang,horiz-adv-x,' +
-        'horiz-origin-x,id,ideographic,image-rendering,in,in2,intercept,k,k1,k2,k3,' +
-        'k4,kernelMatrix,kernelUnitLength,kerning,keyPoints,keySplines,keyTimes,' +
-        'lang,lengthAdjust,letter-spacing,lighting-color,limitingConeAngle,local,' +
-        'marker-end,marker-mid,marker-start,markerHeight,markerUnits,markerWidth,' +
-        'mask,maskContentUnits,maskUnits,mathematical,max,media,method,min,mode,' +
-        'name,numOctaves,offset,opacity,operator,order,orient,orientation,origin,' +
-        'overflow,overline-position,overline-thickness,panose-1,paint-order,path,' +
-        'pathLength,patternContentUnits,patternTransform,patternUnits,ping,' +
-        'pointer-events,points,pointsAtX,pointsAtY,pointsAtZ,preserveAlpha,' +
-        'preserveAspectRatio,primitiveUnits,r,radius,referrerPolicy,refX,refY,rel,' +
-        'rendering-intent,repeatCount,repeatDur,requiredExtensions,requiredFeatures,' +
-        'restart,result,rotate,rx,ry,scale,seed,shape-rendering,slope,spacing,' +
-        'specularConstant,specularExponent,speed,spreadMethod,startOffset,' +
-        'stdDeviation,stemh,stemv,stitchTiles,stop-color,stop-opacity,' +
-        'strikethrough-position,strikethrough-thickness,string,stroke,' +
-        'stroke-dasharray,stroke-dashoffset,stroke-linecap,stroke-linejoin,' +
-        'stroke-miterlimit,stroke-opacity,stroke-width,style,surfaceScale,' +
-        'systemLanguage,tabindex,tableValues,target,targetX,targetY,text-anchor,' +
-        'text-decoration,text-rendering,textLength,to,transform,transform-origin,' +
-        'type,u1,u2,underline-position,underline-thickness,unicode,unicode-bidi,' +
-        'unicode-range,units-per-em,v-alphabetic,v-hanging,v-ideographic,' +
-        'v-mathematical,values,vector-effect,version,vert-adv-y,vert-origin-x,' +
-        'vert-origin-y,viewBox,viewTarget,visibility,width,widths,word-spacing,' +
-        'writing-mode,x,x-height,x1,x2,xChannelSelector,xlink:actuate,xlink:arcrole,' +
-        'xlink:href,xlink:role,xlink:show,xlink:title,xlink:type,xmlns:xlink,xml:base,xml:lang,' +
-        'xml:space,y,y1,y2,yChannelSelector,z,zoomAndPan',
-    ))
-  )(key);
-};
+/** Returns whether an attribute can navigate to or load a URL. */
+export function isUrlAttribute(name: string): boolean {
+  return (getAttrMeta(name) & AttrMeta.Url) !== 0;
+}
 
-// https://developer.mozilla.org/en-US/docs/Web/HTML/Element
+const MARKUP_DATA_MIME_TYPES = new Set(['text/html', 'text/xml', 'application/xml']);
+// Browsers ignore ASCII whitespace and control characters while resolving URL protocols.
+// eslint-disable-next-line no-control-regex
+const ASCII_WHITESPACE_AND_CONTROL_RE = /[\u0000-\u0020\u007F]/g;
+
+/** Returns whether a URL can execute script or carry markup. */
+export function isUnsafeUrl(value: string): boolean {
+  const normalized = value.replaceAll(ASCII_WHITESPACE_AND_CONTROL_RE, '').toLowerCase();
+
+  if (normalized.startsWith('javascript:') || normalized.startsWith('vbscript:')) {
+    return true;
+  }
+  if (!normalized.startsWith('data:')) return false;
+
+  const mimeType = normalized.slice(5).split(/[;,]/, 1)[0];
+  return MARKUP_DATA_MIME_TYPES.has(mimeType) || mimeType.endsWith('+xml');
+}
+
+export const propsToAttrMap: Record<string, string | undefined> = /* @__PURE__ */ Object.assign(
+  Object.create(null) as Record<string, string | undefined>,
+  {
+    acceptCharset: 'accept-charset',
+    className: 'class',
+    htmlFor: 'for',
+    httpEquiv: 'http-equiv',
+    tabIndex: 'tabindex',
+  },
+);
+
+export function normalizeAttrName(name: string): string {
+  return propsToAttrMap[name] ?? name;
+}
+
 const HTML_TAGS =
   'html,body,base,head,link,meta,style,title,address,article,aside,footer,' +
   'header,hgroup,h1,h2,h3,h4,h5,h6,nav,section,div,dd,dl,dt,figcaption,' +
@@ -183,7 +156,6 @@ const HTML_TAGS =
   'option,output,progress,select,textarea,details,dialog,menu,' +
   'summary,template,blockquote,iframe,tfoot';
 
-// https://developer.mozilla.org/en-US/docs/Web/SVG/Element
 const SVG_TAGS =
   'svg,animate,animateMotion,animateTransform,circle,clipPath,color-profile,' +
   'defs,desc,discard,ellipse,feBlend,feColorMatrix,feComponentTransfer,' +
@@ -196,7 +168,6 @@ const SVG_TAGS =
   'polygon,polyline,radialGradient,rect,set,solidcolor,stop,switch,symbol,' +
   'text,textPath,title,tspan,unknown,use,view';
 
-// https://www.w3.org/TR/mathml4/ (content elements excluded)
 const MATH_TAGS =
   'annotation,annotation-xml,maction,maligngroup,malignmark,math,menclose,' +
   'merror,mfenced,mfrac,mfraction,mglyph,mi,mlabeledtr,mlongdiv,' +
@@ -211,25 +182,8 @@ const DELEGATED_EVENTS =
 
 const VOID_TAGS = 'area,base,br,col,embed,hr,img,input,link,meta,param,source,track,wbr';
 
-let _htmlMap: ((key: string) => boolean) | undefined;
-export const isHTMLTag = (key: string): boolean =>
-  (_htmlMap || (_htmlMap = makeMap(HTML_TAGS)))(key);
-
-let _svgMap: ((key: string) => boolean) | undefined;
-export const isSVGTag = (key: string): boolean => (_svgMap || (_svgMap = makeMap(SVG_TAGS)))(key);
-
-let _mathMap: ((key: string) => boolean) | undefined;
-export const isMathMLTag = (key: string): boolean =>
-  (_mathMap || (_mathMap = makeMap(MATH_TAGS)))(key);
-
-let _voidMap: ((key: string) => boolean) | undefined;
-export const isSelfClosingTag = (key: string): boolean =>
-  (_voidMap || (_voidMap = makeMap(VOID_TAGS)))(key);
-
+export const isHTMLTag: (key: string) => boolean = /*@__PURE__*/ makeMap(HTML_TAGS);
+export const isSVGTag: (key: string) => boolean = /*@__PURE__*/ makeMap(SVG_TAGS);
+export const isMathMLTag: (key: string) => boolean = /*@__PURE__*/ makeMap(MATH_TAGS);
+export const isSelfClosingTag: (key: string) => boolean = /*@__PURE__*/ makeMap(VOID_TAGS);
 export const isDelegatedEvent: (key: string) => boolean = /*@__PURE__*/ makeMap(DELEGATED_EVENTS);
-
-export const HYDRATION_ANCHOR_ATTR = 'data-hk-idx' as const;
-
-export const HYDRATION_RANGE_START_PREFIX = '@essor:start' as const;
-
-export const SPREAD_NAME = '_$spread$' as const;

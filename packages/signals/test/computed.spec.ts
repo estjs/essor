@@ -12,14 +12,13 @@ import {
   shallowSignal,
   signal,
 } from '../src';
-import { signalsFlags } from '../src/constants';
-import { ReactiveFlags } from '../src/graph';
+import { NodeFlags, SignalFlags } from '../src/graph';
 import { triggerSignal } from '../src/signal';
 import type { ComputedRefImpl } from '../src/computed';
 
 describe('computed contract', () => {
-  it('uses signalsFlags for computed type guards', () => {
-    const flaggedComputed = { [signalsFlags.IS_COMPUTED]: true };
+  it('uses SignalFlags for computed type guards', () => {
+    const flaggedComputed = { [SignalFlags.IS_COMPUTED]: true };
 
     expect(isComputed(flaggedComputed)).toBe(true);
   });
@@ -164,7 +163,7 @@ describe('computed contract', () => {
 
   it('brands Computed separately from mutable Cells', () => {
     const value = computed(() => 1);
-    expect((value as unknown as Record<PropertyKey, unknown>)[signalsFlags.IS_COMPUTED]).toBe(true);
+    expect((value as unknown as Record<PropertyKey, unknown>)[SignalFlags.IS_COMPUTED]).toBe(true);
     expect(isComputed(value)).toBe(true);
   });
 
@@ -473,7 +472,6 @@ describe('reactivity/computed', () => {
     expect(dummy).toBe(-1);
   });
 
-  // #5720
   it('should invalidate before non-computed effects', () => {
     const plusOneValues: number[] = [];
     const n = signal(0);
@@ -663,8 +661,8 @@ describe('reactivity/computed', () => {
     const c2 = computed(() => c1.value) as unknown as ComputedRefImpl;
 
     c2.value;
-    expect(c1.flags & (ReactiveFlags.Dirty | ReactiveFlags.Pending)).toBe(0);
-    expect(c2.flags & (ReactiveFlags.Dirty | ReactiveFlags.Pending)).toBe(0);
+    expect(c1.flags & (NodeFlags.Dirty | NodeFlags.Pending)).toBe(0);
+    expect(c2.flags & (NodeFlags.Dirty | NodeFlags.Pending)).toBe(0);
   });
 
   it('should chained computeds dirtyLevel update with first computed effect', () => {
@@ -720,7 +718,6 @@ describe('reactivity/computed', () => {
     // expect(COMPUTED_SIDE_EFFECT_WARN).toHaveBeenWarned()
   });
 
-  // #10185
   it('should not override queried MaybeDirty result', () => {
     class Item {
       v = signal(0);
@@ -958,8 +955,6 @@ describe('reactivity/computed', () => {
     expect(dummy).toBe(2);
   });
 
-  // #10236
-
   // case: setting a template ref during mount,
   // and checks for the element's closest form element in a computed.
   // the computed is expected to only evaluate after mount.
@@ -979,8 +974,6 @@ describe('reactivity/computed', () => {
     expect(c2.value).toBe('1,0');
     // expect(COMPUTED_SIDE_EFFECT_WARN).toHaveBeenWarned()
   });
-
-  // #11797
 
   it('manual trigger computed', () => {
     const cValue = computed(() => 1);
@@ -1010,7 +1003,6 @@ describe('reactivity/computed', () => {
     expect(p.value).toBe(3);
   });
 
-  // #11995
   it('computed dep cleanup should not cause property dep to be deleted', () => {
     const toggle = signal(true);
     const state = reactive({ a: 1 });
@@ -1026,7 +1018,6 @@ describe('reactivity/computed', () => {
     expect(pp.value).toBe(2);
   });
 
-  // #12020
   it('computed value updates correctly after dep cleanup', () => {
     const obj = reactive({ foo: 1, flag: 1 });
     const c1 = computed(() => obj.foo);
@@ -1045,7 +1036,6 @@ describe('reactivity/computed', () => {
     expect(foo).toBe(2);
   });
 
-  // #11928
   it('should not lead to exponential perf cost with deeply chained computed', () => {
     const start = {
       prop1: shallowSignal(1),
@@ -1121,46 +1111,10 @@ describe('reactivity/computed', () => {
     const t2 = performance.now();
     expect(t2 - t1).toBeLessThan(100);
   });
-});
 
-describe('edge cases', () => {
-  it('exposes backwards-compat effect/dep accessors', () => {
-    const c = computed(() => 1);
-    expect((c as any).effect).toBe(c);
-    expect((c as any).dep).toBe(c);
-  });
-
-  it('_dirty getter resolves pending state through checkDirty', () => {
-    const a = signal(1);
-    const b = computed(() => a.value % 2);
-    const c = computed(() => b.value) as any;
-    expect(c.value).toBe(1);
-    expect(c._dirty).toBe(false);
-
-    // b changes -> c becomes dirty
-    a.value = 2;
-    expect(c._dirty).toBe(true);
-    expect(c.value).toBe(0);
-
-    // b recomputes to same value -> c pending but not dirty
-    a.value = 4;
-    expect(c._dirty).toBe(false);
-    expect(c.value).toBe(0);
-  });
-
-  it('_dirty setter marks and clears dirty state', () => {
-    const getter = vi.fn(() => 1);
-    const c = computed(getter) as any;
-    c.value;
-    expect(getter).toHaveBeenCalledTimes(1);
-    c._dirty = true;
-    expect(c._dirty).toBe(true);
-    c.value;
-    expect(getter).toHaveBeenCalledTimes(2);
-    c._dirty = true;
-    c._dirty = false;
-    expect(c._dirty).toBe(false);
-    c.value;
-    expect(getter).toHaveBeenCalledTimes(2);
+  it('throws on cyclic computed dependencies instead of returning stale undefined', () => {
+    const a: ComputedRef<number> = computed(() => b.value + 1);
+    const b: ComputedRef<number> = computed(() => a.value + 1);
+    expect(() => a.value).toThrow(/cycle/i);
   });
 });

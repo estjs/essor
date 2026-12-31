@@ -214,7 +214,7 @@ function MyInput(props: {
 
 ## 行为细节
 
-`bind:` 由 [`bindElement`](../../packages/template/src/binding.ts) 实现,行为
+`bind:` 由 `bindElement` 实现,行为
 
 1. **IME 输入法**:用户用 CJK 输入法拼词时,直到 `compositionend` 触发才会写
    入 model(不会提交半成品)。同样,**输入法期间外部 model 写入也会被挂起**,

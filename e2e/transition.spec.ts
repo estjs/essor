@@ -1,4 +1,4 @@
-import { expect, test } from './test-utils';
+import { expect, test } from './fixtures';
 
 test.describe('transition example', () => {
   test.beforeEach(async ({ examplePage }) => {
@@ -98,10 +98,6 @@ test.describe('transition example', () => {
     await assertNoConsoleErrors();
   });
 
-  // ---------------------------------------------------------------------------
-  // TransitionGroup scenario
-  // ---------------------------------------------------------------------------
-
   test('group scenario: initial render shows seeded list without animation classes', async ({
     page,
   }) => {
@@ -193,6 +189,34 @@ test.describe('transition example', () => {
     await expect(page.locator('[data-test^="group-item-"]')).toHaveCount(3, { timeout: 2000 });
     await page.locator('[data-test="group-clear"]').click();
     await expect(page.locator('[data-test^="group-item-"]')).toHaveCount(0, { timeout: 2000 });
+    await assertNoConsoleErrors();
+  });
+
+  test('suspense and portal ownership survives repeated mount/unmount cycles', async ({
+    page,
+    assertNoConsoleErrors,
+  }) => {
+    const toggle = page.locator('[data-test="boundary-toggle"]');
+    const target = page.locator('[data-test="boundary-target"]');
+    const content = target.locator('[data-test="boundary-content"]');
+    const lifecycle = page.locator('[data-test="boundary-lifecycle"]');
+
+    for (let index = 0; index < 10; index++) {
+      await toggle.click();
+      await expect(content).toHaveCount(1);
+      await content.click();
+      await expect(lifecycle).toContainText(
+        `mounts: ${index + 1}; destroys: ${index}; clicks: ${index + 1}`,
+      );
+      await toggle.click();
+      await expect(content).toHaveCount(0);
+      await expect(lifecycle).toContainText(
+        `mounts: ${index + 1}; destroys: ${index + 1}; clicks: ${index + 1}`,
+      );
+    }
+
+    await expect(page.locator('[data-test="boundary-content"]')).toHaveCount(0);
+    await expect(lifecycle).toHaveText('mounts: 10; destroys: 10; clicks: 10');
     await assertNoConsoleErrors();
   });
 });

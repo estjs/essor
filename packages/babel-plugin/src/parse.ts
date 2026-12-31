@@ -9,6 +9,7 @@
  */
 import * as t from '@babel/types';
 import {
+  styleToString as formatStyleToString,
   isArray,
   isBigint,
   isBoolean,
@@ -21,20 +22,16 @@ import {
   isPlainObject,
   isPrimitive,
   isSVGTag,
+  isSelfClosingTag,
   isString,
+  normalizeStyle,
   startsWith,
 } from '@estjs/shared';
-import { getJSXText } from './utils/text';
-import { containsJSX, hasRawTextEndTag, isWholeTextTag } from './shared/text';
-import {
-  CANNOT_EVALUATE,
-  SERVER_BUILTINS,
-  UNIVERSAL_BUILTINS,
-  evaluateConstant,
-} from './constants';
-import { styleToString } from './utils/style';
-import { createBindingSetter, unwrapBindTuple } from './shared/bind';
-import { CompileErrors } from './utils/errors';
+import { containsJSX, getJSXText, hasRawTextEndTag, isWholeTextTag } from './text';
+import { UNIVERSAL_BUILTINS } from './constants';
+import { CANNOT_EVALUATE, evaluateConstant } from './eval';
+import { CompileErrors } from './errors';
+import { createBindingSetter, unwrapBindTuple } from './bind';
 import type {
   CompileContext,
   IRDynamicProp,
@@ -95,8 +92,7 @@ function isSVG(tag: string, parentIsSVG: boolean): boolean {
  * (anything other than an import from `essor`).
  */
 function resolveBuiltin(tag: string, state: ParseState): string | undefined {
-  const isBuiltin =
-    UNIVERSAL_BUILTINS.has(tag) || (state.ctx.mode === 'server' && SERVER_BUILTINS.has(tag));
+  const isBuiltin = UNIVERSAL_BUILTINS.has(tag);
   if (!isBuiltin) return undefined;
 
   const binding = state.path?.scope.getBinding(tag);
@@ -128,6 +124,12 @@ function getExpressionValue(
   return null;
 }
 
+function styleToString(style: unknown): string | undefined {
+  const normalized = normalizeStyle(style);
+  if (!normalized) return undefined;
+  return formatStyleToString(normalized);
+}
+
 function isStaticValue(node: t.Expression | string | boolean | null): boolean {
   if (isString(node) || isBoolean(node) || !node) return true;
   return (
@@ -139,38 +141,10 @@ function isStaticValue(node: t.Expression | string | boolean | null): boolean {
   );
 }
 
-function isSignalRef(node: t.Expression, ctx: CompileContext): boolean {
-  const prefix = ctx.options.signalPrefix ?? '$';
-
-  function check(n: t.Node): boolean {
-    if (t.isIdentifier(n)) return startsWith(n.name, prefix);
-    if (t.isMemberExpression(n)) return check(n.object);
-    if (t.isCallExpression(n)) {
-      return check(n.callee) || n.arguments.some((arg) => t.isExpression(arg) && check(arg));
-    }
-    if (t.isBinaryExpression(n) || t.isLogicalExpression(n)) {
-      return (t.isExpression(n.left) && check(n.left)) || check(n.right);
-    }
-    if (t.isUnaryExpression(n)) return check(n.argument);
-    if (t.isConditionalExpression(n)) {
-      return check(n.test) || check(n.consequent) || check(n.alternate);
-    }
-    return false;
-  }
-
-  return check(node);
-}
-
 /**
  * Fold a compile-time constant child into text.
- *
- * Client mode only folds strings (other primitives keep their `<!>` slot so
- * the DOM shape matches the existing client runtime contract). Server and
- * hydrate fold every primitive, because both sides of the hydration contract
- * are produced by this compiler and must agree on the exact DOM shape.
- *
- * Returns the folded text ('' means "renders nothing"), or null when the
- * expression must stay dynamic.
+ * Client mode only folds strings/numbers so non-string primitives keep their
+ * `<!>` slot. Server and hydrate fold every primitive so both sides agree.
  */
 function foldConstantChild(expr: t.Expression, ctx?: CompileContext): string | null {
   const value = evaluateConstant(expr);
@@ -198,11 +172,8 @@ function hasDynamicProps(props: IRProps): boolean {
 function hasAnyDynamicDescendant(children: IRNode[]): boolean {
   for (const child of children) {
     if (child.type === 'expression') return true;
+    if (child.type === 'element' && child.isDynamic) return true;
     if (child.type === 'fragment' && hasAnyDynamicDescendant(child.children)) return true;
-    if (child.type === 'element') {
-      if (child.isComponent || hasDynamicProps(child.props)) return true;
-      if (hasAnyDynamicDescendant(child.children)) return true;
-    }
   }
   return false;
 }
@@ -252,6 +223,16 @@ function parseElement(node: t.JSXElement, state: ParseState, parentIsSVG: boolea
   const svg = !isComp && isSVG(tag, parentIsSVG);
   const props = parseProps(node.openingElement.attributes, state, isComp);
   const children = parseChildren(node.children, state, svg && tag !== 'foreignObject');
+
+  if (
+    !isComp &&
+    isSelfClosingTag(tag) &&
+    [...props.static, ...props.dynamic].some(
+      (prop) => prop.name === 'textContent' || prop.name === 'innerText',
+    )
+  ) {
+    CompileErrors.voidTagContent(tag, node);
+  }
 
   if (!isComp && isWholeTextTag(tag)) {
     validateWholeTextElement(tag, children, props, node);
@@ -542,6 +523,9 @@ function parseChildren(children: JSXChild[], state: ParseState, parentIsSVG: boo
     state.path && (state.path.isJSXElement() || state.path.isJSXFragment())
       ? (state.path.get('children') as Array<NodePath<JSXChild>>)
       : undefined;
+  const childPathMap = childPaths
+    ? new Map<t.Node, NodePath<JSXChild>>(childPaths.map((p) => [p.node, p]))
+    : undefined;
 
   for (const child of optimizedChildren) {
     if (t.isJSXText(child)) {
@@ -553,14 +537,13 @@ function parseChildren(children: JSXChild[], state: ParseState, parentIsSVG: boo
       const expr = child.expression;
       if (t.isJSXEmptyExpression(expr)) continue;
 
-      // A directly nested JSX expression is just JSX.
       if (t.isJSXElement(expr) || t.isJSXFragment(expr)) {
-        const containerPath = childPaths?.find((p) => p.node === child);
+        const containerPath = childPathMap?.get(child);
         const exprPath =
           containerPath && containerPath.isJSXExpressionContainer()
             ? (containerPath.get('expression') as NodePath<t.JSXElement | t.JSXFragment>)
             : undefined;
-        pushParsed(parseNode(expr, { ctx: state.ctx, path: exprPath }, parentIsSVG));
+        pushNode(parseNode(expr, { ctx: state.ctx, path: exprPath }, parentIsSVG));
         continue;
       }
 
@@ -570,32 +553,20 @@ function parseChildren(children: JSXChild[], state: ParseState, parentIsSVG: boo
         continue;
       }
 
-      result.push({
-        type: 'expression',
-        node: expr,
-        isSignal: isSignalRef(expr, state.ctx),
-      } as IRExpression);
+      result.push({ type: 'expression', node: expr } as IRExpression);
       continue;
     }
 
     if (t.isJSXElement(child) || t.isJSXFragment(child)) {
-      const childPath = childPaths?.find((p) => p.node === child) as
+      const childPath = childPathMap?.get(child) as
         NodePath<t.JSXElement | t.JSXFragment> | undefined;
-      pushParsed(parseNode(child, { ctx: state.ctx, path: childPath }, parentIsSVG));
+      pushNode(parseNode(child, { ctx: state.ctx, path: childPath }, parentIsSVG));
       continue;
     }
 
     if (t.isJSXSpreadChild(child)) {
-      result.push({
-        type: 'expression',
-        node: child.expression,
-        isSignal: isSignalRef(child.expression, state.ctx),
-      } as IRExpression);
+      result.push({ type: 'expression', node: child.expression } as IRExpression);
     }
-  }
-
-  function pushParsed(node: IRNode) {
-    pushNode(node);
   }
 
   return result;

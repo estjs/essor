@@ -8,7 +8,7 @@ import {
   resolveNodeValue,
 } from '../../src/components/Suspense';
 import { createComponent } from '../../src/component';
-import { inject } from '../../src/provide';
+import { inject } from '../../src/scope';
 import { mount, unmount } from '../test-utils';
 
 describe('suspense component', () => {
@@ -56,6 +56,93 @@ describe('suspense component', () => {
       expect(container.querySelector('div')).not.toBeNull();
     });
 
+    it('keeps live content during the timeout and restores the same node after pending work settles', async () => {
+      vi.useFakeTimers();
+      const pending = signal(false);
+      const content = document.createElement('button');
+      let clicks = 0;
+      content.addEventListener('click', () => clicks++);
+      let release: (() => void) | undefined;
+
+      const scope = mount(
+        () =>
+          Suspense({
+            timeout: 50,
+            fallback: createFallback('timeout-fallback'),
+            children: () => {
+              if (pending.value && !release) {
+                release = inject(SuspenseContext)?.increment();
+              }
+              return content;
+            },
+          }),
+        container,
+      );
+
+      try {
+        expect(container.querySelector('button')).toBe(content);
+        pending.value = true;
+        expect(content.isConnected).toBe(true);
+        expect(container.querySelector('.timeout-fallback')).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(49);
+        expect(content.isConnected).toBe(true);
+        expect(container.querySelector('.timeout-fallback')).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(container.querySelector('.timeout-fallback')).not.toBeNull();
+        expect(content.isConnected).toBe(false);
+
+        release?.();
+        await Promise.resolve();
+        expect(container.querySelector('.timeout-fallback')).toBeNull();
+        expect(container.querySelector('button')).toBe(content);
+        content.click();
+        expect(clicks).toBe(1);
+      } finally {
+        unmount(scope);
+        vi.useRealTimers();
+      }
+    });
+
+    it('cancels a scheduled timeout when a manual resource settles early', async () => {
+      vi.useFakeTimers();
+      let release!: () => void;
+      let context!: any;
+      const pending = signal(false);
+      const content = document.createElement('span');
+      content.textContent = 'still-visible';
+
+      const scope = mount(
+        () =>
+          Suspense({
+            timeout: 25,
+            fallback: createFallback('stale-timeout-fallback'),
+            children: () => {
+              context = inject(SuspenseContext);
+              if (pending.value && !release) release = context.increment();
+              return content;
+            },
+          }),
+        container,
+      );
+
+      try {
+        expect(container.querySelector('span')).toBe(content);
+        pending.value = true;
+        expect(release).toBeTypeOf('function');
+        release();
+        context.decrement();
+        release();
+        await vi.advanceTimersByTimeAsync(25);
+        expect(container.querySelector('.stale-timeout-fallback')).toBeNull();
+        expect(container.querySelector('span')).toBe(content);
+      } finally {
+        unmount(scope);
+        vi.useRealTimers();
+      }
+    });
+
     it('should render multiple sync children', () => {
       render(() =>
         Suspense({
@@ -86,10 +173,9 @@ describe('suspense component', () => {
         }),
       );
 
-      // Wrapper-free: no element wrapper, just the boundary comment anchors.
+      // Wrapper-free: no element wrapper and no stray content.
       expect(container.firstElementChild).toBeNull();
-      const comments = [...container.childNodes].filter((n) => n.nodeType === Node.COMMENT_NODE);
-      expect(comments.length).toBeGreaterThanOrEqual(2);
+      expect(container.textContent).toBe('');
     });
   });
 
@@ -252,10 +338,9 @@ describe('suspense component', () => {
         return el;
       };
 
-      const resource = createComponent(ResourceChild);
       render(() =>
         Suspense({
-          children: resource as any,
+          children: () => createComponent(ResourceChild),
           fallback: createFallback('resource-loading'),
         }),
       );
@@ -286,10 +371,9 @@ describe('suspense component', () => {
         return el;
       };
 
-      const resource = createComponent(ResourceChild);
       render(() =>
         Suspense({
-          children: resource as any,
+          children: () => createComponent(ResourceChild),
           fallback: createFallback('increment-loading'),
         }),
       );
@@ -318,10 +402,9 @@ describe('suspense component', () => {
         return el;
       };
 
-      const resource = createComponent(ResourceChild);
       render(() =>
         Suspense({
-          children: resource as any,
+          children: () => createComponent(ResourceChild),
           fallback: createFallback('paired-loading'),
         }),
       );
@@ -360,10 +443,9 @@ describe('suspense component', () => {
         return el;
       };
 
-      const resource = createComponent(ResourceChild);
       render(() =>
         Suspense({
-          children: resource as any,
+          children: () => createComponent(ResourceChild),
           fallback: createFallback('aborted-loading'),
         }),
       );
@@ -389,18 +471,21 @@ describe('suspense component', () => {
       const second = new Promise<Node>((resolve) => {
         resolveSecond = resolve;
       });
-      const suspense = createComponent(Suspense, {
-        children: first,
-        fallback: createFallback('switch-loading'),
-      } as any);
-      const rootScope = mount(() => suspense, container);
+      const current = signal(first);
+      const rootScope = mount(
+        () =>
+          Suspense({
+            get children() {
+              return current.value;
+            },
+            fallback: createFallback('switch-loading'),
+          } as any),
+        container,
+      );
 
       expect(container.querySelector('.switch-loading')).not.toBeNull();
 
-      suspense.update({
-        children: second,
-        fallback: createFallback('switch-loading'),
-      } as any);
+      current.value = second;
       await Promise.resolve();
 
       const stale = document.createElement('span');
@@ -428,26 +513,29 @@ describe('suspense component', () => {
 
     it('restores fallback ability after sync children throw during update', async () => {
       const pending = new Promise<Node>(() => {});
-      const suspense = createComponent(Suspense, {
-        children: document.createTextNode('ready'),
-        fallback: createFallback('recover-loading'),
-      } as any);
-      const rootScope = mount(() => suspense, container);
+      const step = signal<'ready' | 'throw' | 'pending'>('ready');
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
       const ThrowingChild = () => {
         throw new Error('sync child failed');
       };
 
-      suspense.update({
-        children: createComponent(ThrowingChild) as any,
-        fallback: createFallback('recover-loading'),
-      } as any);
+      const rootScope = mount(
+        () =>
+          Suspense({
+            get children() {
+              if (step.value === 'throw') return createComponent(ThrowingChild);
+              if (step.value === 'pending') return pending;
+              return document.createTextNode('ready');
+            },
+            fallback: createFallback('recover-loading'),
+          } as any),
+        container,
+      );
 
-      suspense.update({
-        children: pending,
-        fallback: createFallback('recover-loading'),
-      } as any);
+      expect(() => {
+        step.value = 'throw';
+      }).toThrow('sync child failed');
+      step.value = 'pending';
       await Promise.resolve();
 
       expect(container.querySelector('.recover-loading')).not.toBeNull();
@@ -488,11 +576,9 @@ describe('suspense component', () => {
       );
 
       // No `display:contents` div — the content element is a direct child of
-      // the container, bounded by comment anchors.
+      // the container.
       expect(container.querySelector('div')).toBeNull();
       expect(container.querySelector('span')?.textContent).toBe('content');
-      const comments = [...container.childNodes].filter((n) => n.nodeType === Node.COMMENT_NODE);
-      expect(comments.length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -560,7 +646,7 @@ describe('suspense component', () => {
       await Promise.resolve();
 
       expect(container.querySelector('.late-content')).toBeNull();
-      expect(container.childElementCount).toBe(0);
+      expect(container.querySelector('.teardown-loading')).not.toBeNull();
     });
 
     it('should handle undefined children', () => {
@@ -570,10 +656,9 @@ describe('suspense component', () => {
         }),
       );
 
-      // Wrapper-free: only the boundary comment anchors, no element wrapper.
+      // Wrapper-free: no element wrapper and no stray content.
       expect(container.firstElementChild).toBeNull();
-      const comments = [...container.childNodes].filter((n) => n.nodeType === Node.COMMENT_NODE);
-      expect(comments.length).toBeGreaterThanOrEqual(2);
+      expect(container.textContent).toBe('');
     });
 
     it('should handle text node children', () => {
@@ -595,6 +680,180 @@ describe('suspense component', () => {
 
       expect(container.querySelector('div')).not.toBeNull();
       expect(container.querySelector('span')).not.toBeNull();
+    });
+  });
+
+  describe('getter-based children and timeout', () => {
+    it('evaluates getter children inside a held content scope and mounts sync nodes', () => {
+      let mounted = 0;
+      const Child = () => {
+        mounted++;
+        const el = document.createElement('p');
+        el.textContent = 'sync-getter';
+        return el;
+      };
+      const props = {
+        fallback: createFallback('fb'),
+        get children() {
+          return createComponent(Child, {});
+        },
+      };
+      render(() => Suspense(props));
+      expect(mounted).toBe(1);
+      expect(container.textContent).toContain('sync-getter');
+      expect(container.querySelector('.fb')).toBeNull();
+    });
+
+    it('shows fallback when getter children returns nullish and cleans up when throwing', () => {
+      render(() =>
+        Suspense({
+          fallback: createFallback('fb-empty', 'Empty'),
+          get children() {
+            return null;
+          },
+        }),
+      );
+      expect(container.querySelector('.fb-empty')?.textContent).toBe('Empty');
+
+      expect(() =>
+        render(() =>
+          Suspense({
+            fallback: createFallback('fb-err'),
+            get children() {
+              throw new Error('getter boom');
+            },
+          }),
+        ),
+      ).toThrow('getter boom');
+    });
+
+    it('resolves Promise returned by getter children and supports timeout delay', async () => {
+      let resolvePromise!: (val: Node) => void;
+      const p = new Promise<Node>((r) => {
+        resolvePromise = r;
+      });
+      const el = document.createElement('div');
+      el.className = 'async-getter';
+      el.textContent = 'loaded';
+
+      render(() =>
+        Suspense({
+          fallback: createFallback('fb-async', 'Wait'),
+          get children() {
+            return p;
+          },
+        }),
+      );
+      expect(container.querySelector('.fb-async')).not.toBeNull();
+
+      resolvePromise(el);
+      await p;
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(container.querySelector('.async-getter')?.textContent).toBe('loaded');
+      expect(container.querySelector('.fb-async')).toBeNull();
+    });
+
+    it('swallows rejection in getter children promise after registering fallback', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const rejected = Promise.reject(new Error('getter reject'));
+        render(() =>
+          Suspense({
+            fallback: createFallback('fb-rej', 'Wait'),
+            get children() {
+              return rejected;
+            },
+          }),
+        );
+        await rejected.catch(() => {});
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('delays fallback display until timeout expires when content registers a pending promise', async () => {
+      vi.useFakeTimers();
+      try {
+        let resolveTask!: () => void;
+        const task = new Promise<void>((r) => {
+          resolveTask = r;
+        });
+        const Content = () => {
+          const ctx = inject(SuspenseContext);
+          ctx?.register(task);
+          const el = document.createElement('span');
+          el.className = 'ready';
+          el.textContent = 'ready';
+          return el;
+        };
+        const props = {
+          timeout: 50,
+          fallback: createFallback('fb-timeout', 'Slow...'),
+          get children() {
+            return createComponent(Content, {});
+          },
+        };
+        render(() => Suspense(props));
+        expect(container.querySelector('.fb-timeout')).not.toBeNull();
+
+        resolveTask();
+        await Promise.resolve();
+        await Promise.resolve();
+        vi.advanceTimersByTime(100);
+        expect(container.querySelector('.ready')?.textContent).toBe('ready');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reacts to signal updates read by getter children and unwraps single-element Promise arrays', async () => {
+      const tab = signal<'a' | 'b'>('a');
+      const props = {
+        fallback: createFallback('fb-tab'),
+        get children() {
+          const el = document.createElement('p');
+          el.textContent = tab.value;
+          return [el];
+        },
+      };
+      render(() => Suspense(props));
+      expect(container.querySelector('p')?.textContent).toBe('a');
+
+      tab.value = 'b';
+      expect(container.querySelector('p')?.textContent).toBe('b');
+
+      let resolvePromise!: (node: Node) => void;
+      const promise = new Promise<Node>((r) => {
+        resolvePromise = r;
+      });
+      const promiseContainer = document.createElement('div');
+      document.body.appendChild(promiseContainer);
+      const promiseScope = mount(
+        () =>
+          Suspense({
+            fallback: createFallback('fb-arr-promise', 'Loading...'),
+            get children() {
+              return [promise] as any;
+            },
+          }),
+        promiseContainer,
+      );
+      expect(promiseContainer.querySelector('.fb-arr-promise')).not.toBeNull();
+
+      const resolvedEl = document.createElement('span');
+      resolvedEl.textContent = 'loaded';
+      resolvePromise(resolvedEl);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(promiseContainer.querySelector('span')?.textContent).toBe('loaded');
+      expect(promiseContainer.querySelector('.fb-arr-promise')).toBeNull();
+
+      unmount(promiseScope);
+      promiseContainer.remove();
     });
   });
 });

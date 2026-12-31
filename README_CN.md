@@ -20,11 +20,10 @@
 ## ✨ 特性
 
 - 🚀 **细粒度响应式** — 基于 Signal 的响应式系统，无虚拟 DOM，精准 DOM 更新
-- ✨ **`$` 前缀魔法** — 声明 `const $count = 0`，Babel 插件自动将其转换为 signal
+- ✨ **`$` 前缀魔法** — 声明 `let $count = 0`，Babel 插件自动将其转换为 signal
 - 🎯 **零配置** — `npm create essor@latest` 开箱即用
 - 🔧 **TypeScript** — 完全支持 TypeScript 严格模式
 - 🎨 **JSX 支持** — 熟悉的 JSX 语法，支持 `bind:value` 双向绑定
-- 📦 **模块化** — 支持 Tree-shaking，极小的包体积
 - 🌐 **SSR/SSG** — 支持服务端渲染和静态站点生成
 - 🔄 **HMR** — 组件级热模块替换
 - 🛠️ **通用构建** — 支持 Vite、Webpack、Rollup、Rspack、esbuild
@@ -47,7 +46,7 @@ import { createApp } from 'essor';
 
 function Counter() {
   // $count 自动变为 signal(0)
-  const $count = 0;
+  let $count = 0;
 
   return (
     <div>
@@ -80,7 +79,7 @@ function Form() {
 Essor 既支持极简的 `$var` 编译时语法糖，也完整提供原生显式 TypeScript 响应式原语：
 
 ```tsx
-import { signal, reactive, toSignals, toValue } from 'essor';
+import { reactive, signal, toSignals, toValue } from 'essor';
 
 // 模式 A：原生标准 TypeScript Signals
 const count = signal(0);
@@ -107,14 +106,14 @@ npm run dev
 | `essor` | 主入口 — 自动解析浏览器/Node 导出 |
 | `@estjs/signals` | 响应式原语：signal、computed、effect、reactive、watch |
 | `@estjs/template` | 渲染、水合、生命周期、Suspense、Portal |
-| `@estjs/server` | SSR/SSG：`renderToString`、`createSSGComponent` |
+| `essor/server` | SSR/SSG：`renderToString`、`renderToStringAsync`、`renderToStream`、`createSSRComponent` |
 | `babel-plugin-essor` | JSX 转换 + `$` 前缀自动 signal 转换 |
 | `unplugin-essor` | 构建集成 + HMR 运行时 |
 
 ## 📚 文档
 
 - [文档](https://essor.netlify.app/)
-- [API 参考](https://essor.netlify.app/api)
+- [API 参考](https://essor.netlify.app/zh/api/)
 - [在线演示](https://essor-playground.netlify.app/)
 - [示例](./examples)
 
@@ -122,15 +121,10 @@ npm run dev
 
 查看 [examples](./examples) 目录：
 
-- [Signals](./examples/signals) — Signal 状态、computed 输出与批量更新
-- [TodoMVC](./examples/todo-mvc) — 基础待办流程：新增、编辑、筛选、切换与清理
-- [Fragment](./examples/fragment) — 无包裹节点的表格行组合
-- [Binding](./examples/binding) — text、select、range、files 等绑定能力
-- [Provide](./examples/provide) — 带嵌套覆盖的依赖注入作用域
-- [Portal](./examples/portal) — 传送目标切换与行内回退
-- [Suspense](./examples/suspense) — 聚焦异步边界与 loading fallback
-- [HMR](./examples/hmr) — 有状态热更新演示
-- [Hydrate](./examples/hydrate) — SSR 壳体与客户端水合流程
+- [TodoMVC](./examples/todo-mvc) — 客户端渲染、响应式数组、筛选、行内编辑与 `bind:*` 修饰符
+- [Async SSR](./examples/async-ssr) — `renderToStringAsync`、流式 SSR、`hydrate()` 节点复用与禁 JS 基线
+- [Transition](./examples/transition) — `<Transition>`（CSS/WAAPI/appear/hooks）、`<TransitionGroup>` FLIP 与 Suspense/Portal 生命周期
+- [HMR](./examples/hmr) — Vite 与 Rspack 有状态热更新演示
 
 ## 🤝 贡献
 
@@ -151,7 +145,7 @@ pnpm install
 pnpm dev           # 监听模式
 pnpm test          # 单元测试 (vitest)
 pnpm test:e2e      # E2E 测试 (playwright)
-pnpm benchmark:ci  # 自动化无头浏览器基准测试与体积守卫门禁
+pnpm benchmark:ci  # 包体积预算门禁
 pnpm prerelease    # 完整发布门禁：lint + build + typecheck + test
 pnpm build         # 构建所有包
 ```

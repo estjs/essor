@@ -1,11 +1,16 @@
 import { isBrowser, isFunction } from '@estjs/shared';
-import { inject } from '../provide';
-import { onDestroy } from '../lifecycle';
-import { createScope, disposeScope, getActiveScope, runWithScope } from '../scope';
-import { insert } from '../dom';
-import { Component } from '../component';
+import { shallowSignal } from '@estjs/signals';
+import {
+  createScope,
+  disposeScope,
+  getActiveScope,
+  inject,
+  onDestroy,
+  runWithScope,
+} from '../scope';
+import { createComponent } from '../component';
 import { SuspenseContext, type SuspenseContextType } from './Suspense';
-import type { AnyNode, ComponentFn, ComponentProps } from '../types';
+import type { AnyNode, ComponentFn, ComponentProps } from '../constants';
 
 // ============================================================================
 // Types
@@ -71,11 +76,11 @@ function defineServerAsyncComponent<P extends ComponentProps>(
   let promise: Promise<void> | null = null;
 
   const load = (): Promise<void> =>
-  (promise ??= loader()
-    .then((mod) => {
-      resolved = resolveModule(mod);
-    })
-    .catch(() => { }));
+    (promise ??= loader()
+      .then((mod) => {
+        resolved = resolveModule(mod);
+      })
+      .catch(() => {}));
 
   load();
 
@@ -129,23 +134,17 @@ function defineClientAsyncComponent<P extends ComponentProps>(
     return loadPromise;
   };
 
-  load();
-
   function AsyncWrapper(props: P): AnyNode {
     const owner = getActiveScope();
-    const end = document.createComment('async');
-    const frag = document.createDocumentFragment();
-    frag.appendChild(end);
+    const view = shallowSignal<unknown>(null);
 
     let alive = true;
+    let timedOut = false;
     let viewScope: ReturnType<typeof createScope> | null = null;
     let delayTimer: ReturnType<typeof setTimeout> | null = null;
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
     // Per-instance retry counter — incremented only for THIS instance.
-    // Using the shared `loadId` for retry would invalidate sibling instances'
-    // in-flight `.then` guards, causing them to silently no-op and stay stuck
-    // on the loading state forever.
     let instanceRetryId = 0;
 
     const clearTimers = () => {
@@ -154,19 +153,18 @@ function defineClientAsyncComponent<P extends ComponentProps>(
       delayTimer = timeoutTimer = null;
     };
 
-    /** Dispose old view, mount `fn` as the new one before `end`. */
     const render = (fn: ComponentFn<any> | null, fnProps?: any): void => {
-      if (!alive) return;
-      if (owner && owner.isDestroyed) return;
+      if (!alive || owner?.isDestroyed) return;
       if (viewScope) {
         disposeScope(viewScope);
         viewScope = null;
       }
-      if (!fn) return;
+      if (!fn) {
+        view.value = null;
+        return;
+      }
       viewScope = createScope(owner);
-      runWithScope(viewScope, () => {
-        insert(end.parentNode ?? frag, () => new Component(fn, fnProps), end);
-      });
+      view.value = runWithScope(viewScope, () => createComponent(fn, fnProps));
     };
 
     onDestroy(() => {
@@ -176,29 +174,25 @@ function defineClientAsyncComponent<P extends ComponentProps>(
         disposeScope(viewScope);
         viewScope = null;
       }
-      end.remove();
     });
 
     /** Build a retry handler bound to the given props. */
     const retryWith =
       (retryProps: P): (() => void) =>
-        () => {
-          if (!alive) return;
-          // Bump the shared loadId so the next load() call is authoritative.
-          // Older in-flight promises forward to this new load instead of settling
-          // early, so sibling instances and Suspense boundaries do not get stuck.
-          const retryLoadId = ++loadId;
-          loadPromise = null;
-          status = 'pending';
-          loadError = null;
-          instanceRetryId++;
-          const capturedRetry = instanceRetryId;
-          if (loading) render(loading);
-          load(retryLoadId).then(() => {
-            // Only settle if this instance's retry is still the latest one.
-            if (alive && capturedRetry === instanceRetryId) settle(retryProps);
-          });
-        };
+      () => {
+        if (!alive) return;
+        const retryLoadId = ++loadId;
+        loadPromise = null;
+        status = 'pending';
+        loadError = null;
+        timedOut = false;
+        instanceRetryId++;
+        const capturedRetry = instanceRetryId;
+        if (loading) render(loading);
+        load(retryLoadId).then(() => {
+          if (alive && !timedOut && capturedRetry === instanceRetryId) settle(retryProps);
+        });
+      };
 
     /** Reflect the current cache status into the rendered view. */
     const settle = (renderProps: P): void => {
@@ -216,23 +210,29 @@ function defineClientAsyncComponent<P extends ComponentProps>(
 
     if (status === 'resolved' && component) {
       render(component, props);
-      return frag as unknown as AnyNode;
+      return () => view.value as AnyNode;
     }
     if (status === 'errored' && loadError) {
       if (errorComp) render(errorComp, { error: loadError, retry: retryWith(props) });
-      return frag as unknown as AnyNode;
+      return () => view.value as AnyNode;
     }
 
     // ── Pending ──────────────────────────────────────────────────────────
 
-    const pending = load().then(() => settle(props));
+    const initialRetry = instanceRetryId;
+    const initialLoadId = loadId;
+    const pending = load().then(() => {
+      if (alive && initialRetry === instanceRetryId && (!timedOut || loadId !== initialLoadId)) {
+        settle(props);
+      }
+    });
 
     // Notify an enclosing Suspense boundary about this pending work.
     inject<SuspenseContextType>(SuspenseContext)?.register(pending);
 
     if (delay > 0) {
       delayTimer = setTimeout(() => {
-        if (alive && status === 'pending' && loading) render(loading);
+        if (alive && !timedOut && status === 'pending' && loading) render(loading);
       }, delay);
     } else if (loading) {
       render(loading);
@@ -241,15 +241,14 @@ function defineClientAsyncComponent<P extends ComponentProps>(
     if (timeout != null) {
       timeoutTimer = setTimeout(() => {
         if (!alive || status !== 'pending') return;
-        // Timeout is per-instance; don't mutate shared loadId so sibling
-        // instances continue to settle normally.
+        timedOut = true;
         const err = new Error(`[defineAsyncComponent] Timeout after ${timeout}ms`);
         if (errorComp) render(errorComp, { error: err, retry: retryWith(props) });
         if (onError) onError(err, retryWith(props));
       }, timeout);
     }
 
-    return frag as unknown as AnyNode;
+    return () => view.value as AnyNode;
   }
 
   (AsyncWrapper as any).__asyncLoader = load;

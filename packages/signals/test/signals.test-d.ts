@@ -18,7 +18,7 @@ import {
   toValue,
   unSignal,
   watch,
-} from '../src';
+} from '@estjs/signals';
 
 describe('signals typecheck', () => {
   it('infers signal primitive and object types', () => {
@@ -120,6 +120,30 @@ describe('signals typecheck', () => {
     if (isSignal(unknownVal)) {
       expectTypeOf(unknownVal).toEqualTypeOf<Signal<any>>();
     }
+  });
+
+  it('checks watch source and immediate option types', () => {
+    const count = signal(0);
+    const label = signal('count');
+
+    watch(count, (newValue, oldValue) => {
+      expectTypeOf(newValue).toEqualTypeOf<number>();
+      expectTypeOf(oldValue).toEqualTypeOf<number>();
+    });
+    watch(
+      count,
+      (newValue, oldValue) => {
+        expectTypeOf(newValue).toEqualTypeOf<number>();
+        expectTypeOf(oldValue).toEqualTypeOf<number | undefined>();
+      },
+      { immediate: true },
+    );
+    watch([count, () => label.value] as const, (values, oldValues) => {
+      expectTypeOf(values).toEqualTypeOf<[number, string]>();
+      expectTypeOf(oldValues).toEqualTypeOf<[number, string]>();
+    });
+    watch(count, () => {}, { flush: 'post' });
+    watch((onCleanup) => onCleanup(() => {}), { flush: 'post' });
   });
 
   it('checks watch source types', () => {

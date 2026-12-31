@@ -1,8 +1,8 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`hMR - Rspack Platform > should work with rspack 1`] = `
-"import { hmrAccept as __$hmrAccept$__ } from "virtual:essor-hmr";
-import { createHMRComponent as __$createHMRComponent$__ } from "virtual:essor-hmr";
+"import { hmrAccept as __$hmrAccept$__ } from "__virtual_essor_hmr_runtime__";
+import { createHMRComponent as __$createHMRComponent$__ } from "__virtual_essor_hmr_runtime__";
 import { template as _template$, child as _child$, next as _next$, insert as _insert$ } from "essor";
 import { createApp } from "essor";
 var _t$ = /*#__PURE__*/ _template$("<div>Foo");
@@ -11,24 +11,22 @@ var _t$3 = /*#__PURE__*/ _template$("<div><!><!>");
 function Foo() {
     return _t$();
 }
-Foo.__signature = "1lygndc";
+Foo.__signature = "1mac65x";
 Foo.__hmrId = "me1pwu:Foo";
 function Bar() {
     return _t$2();
 }
-Bar.__signature = "u5b22v";
+Bar.__signature = "18msdz6";
 Bar.__hmrId = "me1pwu:Bar";
 function App() {
-    return function() {
-        var _el$ = _t$3();
-        var _n$ = _child$(_el$);
-        var _n$2 = _next$(_n$, 1);
-        _insert$(_el$, __$createHMRComponent$__(Foo, {}), _n$);
-        _insert$(_el$, __$createHMRComponent$__(Bar, {}), _n$2);
-        return _el$;
-    }();
+    var _el$ = _t$3();
+    var _n$ = _child$(_el$);
+    var _n$2 = _next$(_n$);
+    _insert$(_el$, __$createHMRComponent$__(Foo, {}), _n$);
+    _insert$(_el$, __$createHMRComponent$__(Bar, {}), _n$2);
+    return _el$;
 }
-App.__signature = "uvdrlt";
+App.__signature = "7t7lla";
 App.__hmrId = "me1pwu:App";
 var _app = createApp(__$createHMRComponent$__(App), "#root");
 var __$registry$__ = [
@@ -47,8 +45,8 @@ if (import.meta.webpackHot) {
 `;
 
 exports[`hMR - Rspack Platform > should work with rspack 2`] = `
-"import { hmrAccept as __$hmrAccept$__ } from "virtual:essor-hmr";
-import { createHMRComponent as __$createHMRComponent$__ } from "virtual:essor-hmr";
+"import { hmrAccept as __$hmrAccept$__ } from "__virtual_essor_hmr_runtime__";
+import { createHMRComponent as __$createHMRComponent$__ } from "__virtual_essor_hmr_runtime__";
 import { template as _template$, child as _child$, next as _next$, insert as _insert$ } from "essor";
 import { createApp } from 'essor';
 var _t$ = /*#__PURE__*/ _template$("<div>A");
@@ -57,24 +55,22 @@ var _t$3 = /*#__PURE__*/ _template$("<div><!><!>");
 export function ComponentA() {
     return _t$();
 }
-ComponentA.__signature = "yeg9zu";
+ComponentA.__signature = "159gkwv";
 ComponentA.__hmrId = "ydmpkz:ComponentA";
 export var ComponentB = function ComponentB() {
     return _t$2();
 };
-ComponentB.__signature = "1vo7hf2";
+ComponentB.__signature = "rbtgnz";
 ComponentB.__hmrId = "ydmpkz:ComponentB";
 export default function App() {
-    return function() {
-        var _el$ = _t$3();
-        var _n$ = _child$(_el$);
-        var _n$2 = _next$(_n$, 1);
-        _insert$(_el$, __$createHMRComponent$__(ComponentA, {}), _n$);
-        _insert$(_el$, __$createHMRComponent$__(ComponentB, {}), _n$2);
-        return _el$;
-    }();
+    var _el$ = _t$3();
+    var _n$ = _child$(_el$);
+    var _n$2 = _next$(_n$);
+    _insert$(_el$, __$createHMRComponent$__(ComponentA, {}), _n$);
+    _insert$(_el$, __$createHMRComponent$__(ComponentB, {}), _n$2);
+    return _el$;
 }
-App.__signature = "1q4priw";
+App.__signature = "1eblhh3";
 App.__hmrId = "ydmpkz:App";
 var _app = createApp(__$createHMRComponent$__(App), '#root');
 var __$registry$__ = [
@@ -93,22 +89,20 @@ if (import.meta.webpackHot) {
 `;
 
 exports[`hMR - Rspack Platform > should work with rspack 3`] = `
-"import { hmrAccept as __$hmrAccept$__ } from "virtual:essor-hmr";
-import { createHMRComponent as __$createHMRComponent$__ } from "virtual:essor-hmr";
+"import { hmrAccept as __$hmrAccept$__ } from "__virtual_essor_hmr_runtime__";
+import { createHMRComponent as __$createHMRComponent$__ } from "__virtual_essor_hmr_runtime__";
 import { template as _template$, nthChild as _nthChild$, insert as _insert$ } from "essor";
 import { createApp } from 'essor';
 var _t$ = /*#__PURE__*/ _template$("<div>Hello <!>");
 function PropsComponent(props) {
-    return function() {
-        var _el$ = _t$();
-        var _n$ = _nthChild$(_el$, 1);
-        _insert$(_el$, function() {
-            return props.name;
-        }, _n$);
-        return _el$;
-    }();
+    var _el$ = _t$();
+    var _n$ = _nthChild$(_el$, 1);
+    _insert$(_el$, function() {
+        return props.name;
+    }, _n$);
+    return _el$;
 }
-PropsComponent.__signature = "kth069";
+PropsComponent.__signature = "1b1bkbe";
 PropsComponent.__hmrId = "1dblsze:PropsComponent";
 var _app = createApp(__$createHMRComponent$__(function() {
     return __$createHMRComponent$__(PropsComponent, {
@@ -129,26 +123,24 @@ if (import.meta.webpackHot) {
 `;
 
 exports[`hMR - Rspack Platform > should work with rspack 4`] = `
-"import { hmrAccept as __$hmrAccept$__ } from "virtual:essor-hmr";
-import { createHMRComponent as __$createHMRComponent$__ } from "virtual:essor-hmr";
+"import { hmrAccept as __$hmrAccept$__ } from "__virtual_essor_hmr_runtime__";
+import { createHMRComponent as __$createHMRComponent$__ } from "__virtual_essor_hmr_runtime__";
 import { template as _template$, nthChild as _nthChild$, insert as _insert$, delegateEvents as _delegateEvents$ } from "essor";
 import { createApp, signal } from 'essor';
 var _t$ = /*#__PURE__*/ _template$("<div>Count: <!>");
 function SignalComponent() {
     var count = signal(0);
-    return function() {
-        var _el$ = _t$();
-        var _n$ = _nthChild$(_el$, 1);
-        _el$["_$click"] = function() {
-            return count.value++;
-        };
-        _insert$(_el$, function() {
-            return count.value;
-        }, _n$);
-        return _el$;
-    }();
+    var _el$ = _t$();
+    var _n$ = _nthChild$(_el$, 1);
+    _el$["_$click"] = function() {
+        return count.value++;
+    };
+    _insert$(_el$, function() {
+        return count.value;
+    }, _n$);
+    return _el$;
 }
-SignalComponent.__signature = "182rwo7";
+SignalComponent.__signature = "pt7bp1";
 SignalComponent.__hmrId = "1xegm1l:SignalComponent";
 var _app = createApp(__$createHMRComponent$__(SignalComponent), '#root');
 var __$registry$__ = [

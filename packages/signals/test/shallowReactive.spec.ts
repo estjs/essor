@@ -13,7 +13,6 @@ describe('shallowReactive', () => {
     expect(isReactive(props.n)).toBe(true);
   });
 
-  // #2843
   it('should allow shallow and normal reactive for same target', () => {
     const original = { foo: {} };
     const shallowProxy = shallowReactive(original);
@@ -23,7 +22,6 @@ describe('shallowReactive', () => {
     expect(isReactive(reactiveProxy.foo)).toBe(true);
   });
 
-  // #5271
   it('should respect shallow reactive nested inside reactive on reset', () => {
     const r = reactive({ foo: shallowReactive({ bar: {} }) });
     expect(isShallow(r.foo)).toBe(true);
@@ -130,8 +128,6 @@ describe('shallowReactive', () => {
         expect(isReactive(dep)).toBe(true);
       });
     });
-
-    // #1210
   });
 
   describe('array', () => {

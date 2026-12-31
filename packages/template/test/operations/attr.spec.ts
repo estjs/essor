@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { patchAttr } from '../../src/operations/attr';
+import { patchAttr } from '../../src/patch';
 import { SPREAD_NAME, XLINK_NAMESPACE, XMLNS_NAMESPACE } from '../../src/constants';
 
 const CLIENT_URL_ATTRIBUTES = [
@@ -383,6 +383,18 @@ describe('attributes module', () => {
         expect('srcdoc updates are ignored by patchAttr').toHaveBeenWarned();
       });
 
+      it('should ignore lowercase inline event attributes including on SVG elements', () => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+
+        patchAttr(svg, 'onmouseover', null, 'alert(1)');
+        patchAttr(svg, 'onclick', null, 'alert(1)');
+
+        expect(svg.getAttribute('onmouseover')).toBeNull();
+        expect(svg.getAttribute('onclick')).toBeNull();
+        expect('onmouseover updates are ignored by patchAttr').toHaveBeenWarned();
+        expect('onclick updates are ignored by patchAttr').toHaveBeenWarned();
+      });
+
       it('should block dangerous data: MIME types (markup/script payloads)', () => {
         const image = document.createElement('img');
         const anchor = document.createElement('a');
@@ -464,6 +476,58 @@ describe('attributes module', () => {
       });
     });
 
+    it('routes spread class, style, event, and unsupported keys without leaking handlers', () => {
+      const handler = vi.fn();
+      const previous = {
+        'className': 'card',
+        'style': { color: 'red' },
+        'onClick': handler,
+        'ref': 'ignored',
+        'bind:value': 'ignored',
+        'title': 'before',
+      };
+      const next = {
+        class: 'panel',
+        style: { color: 'blue', marginTop: '1px' },
+        onClick: 'not-a-handler',
+        title: 'after',
+      };
+
+      patchAttr(element, SPREAD_NAME, null, previous);
+      element.click();
+      expect(handler).toHaveBeenCalledOnce();
+      expect(element.className).toBe('card');
+      expect(element.style.color).toBe('red');
+      expect(element.getAttribute('ref')).toBeNull();
+      expect(element.getAttribute('bind:value')).toBeNull();
+
+      patchAttr(element, SPREAD_NAME, previous, next);
+      element.click();
+      expect(handler).toHaveBeenCalledOnce();
+      expect(element.className).toBe('panel');
+      expect(element.style.color).toBe('blue');
+      expect(element.style.marginTop).toBe('1px');
+      expect(element.title).toBe('after');
+      expect('ref').toHaveBeenWarned();
+      expect('bind:value').toHaveBeenWarned();
+    });
+
+    it('warns for non-object spreads and skips boolean property writes in SVG', () => {
+      patchAttr(element, SPREAD_NAME, null, 'not-an-object');
+      expect('spread attribute must be an object').toHaveBeenWarned();
+
+      patchAttr(element, 'key', null, 'row-1');
+      expect(element.getAttribute('key')).toBe('row-1');
+      patchAttr(element, 'key', 'row-1', null);
+      expect(element.hasAttribute('key')).toBe(false);
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      patchAttr(svg, 'hidden', null, true);
+      expect(svg.getAttribute('hidden')).toBe('');
+      patchAttr(svg, 'hidden', true, null);
+      expect(svg.hasAttribute('hidden')).toBe(false);
+    });
+
     describe('spread attributes', () => {
       it('should diff spread attributes and remove stale keys', () => {
         const prev = {
@@ -540,6 +604,54 @@ describe('attributes module', () => {
       expect(() => {
         patchAttr(textNode as any, 'data-test', null, 'test');
       }).toThrow();
+    });
+
+    it('uses setAttribute for attribute-only DOM keys, handles key prop, and warns on invalid spreads', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const div = document.createElement('div');
+        patchAttr(div, 'spellcheck', null, 'false');
+        patchAttr(div, 'draggable', null, 'true');
+        patchAttr(div, 'translate', null, 'no');
+        patchAttr(div, 'form', null, 'my-form');
+        expect(div.getAttribute('spellcheck')).toBe('false');
+        expect(div.getAttribute('draggable')).toBe('true');
+        expect(div.getAttribute('translate')).toBe('no');
+        expect(div.getAttribute('form')).toBe('my-form');
+
+        const input = document.createElement('input');
+        patchAttr(input, 'list', null, 'suggestions');
+        expect(input.getAttribute('list')).toBe('suggestions');
+
+        const textarea = document.createElement('textarea');
+        patchAttr(textarea, 'type', null, 'text');
+        expect(textarea.getAttribute('type')).toBe('text');
+
+        for (const tag of ['img', 'video', 'canvas', 'source']) {
+          const media = document.createElement(tag);
+          patchAttr(media, 'width', null, 100);
+          patchAttr(media, 'height', null, 50);
+          expect(media.getAttribute('width')).toBe('100');
+          expect(media.getAttribute('height')).toBe('50');
+        }
+
+        patchAttr(div, 'key', 'k1', 'k1');
+        patchAttr(div, 'key', null, 'k2');
+        expect(div.getAttribute('key')).toBe('k2');
+        patchAttr(div, 'key', 'k2', null);
+        expect(div.hasAttribute('key')).toBe(false);
+
+        patchAttr(div, '_$spread$', null, 'invalid' as any);
+        patchAttr(div, '_$spread$', { _$spread$: { id: 'nested' }, id: 'a' } as any, { id: 'b' });
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('spread attribute must be an object'),
+        );
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('nested spread attributes are ignored'),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 });

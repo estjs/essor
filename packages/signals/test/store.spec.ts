@@ -858,11 +858,12 @@ describe('edge cases', () => {
     expect(() => store.$dispose()).toThrow('cleanup');
   });
 
-  it('detached action with throwing then getter is reported', () => {
+  it('detached action with throwing then getter returns directly when no subscriber throws', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const store = make(throwingThen);
-    store.run();
-    expect(err).toHaveBeenCalledWith('[Essor signals] additional action error', expect.any(Error));
+    const obj = throwingThen();
+    const store = make(() => obj);
+    expect(store.run()).toBe(obj);
+    expect(err).not.toHaveBeenCalled();
     err.mockRestore();
   });
 
@@ -1259,5 +1260,25 @@ describe('class-based Store', () => {
     expect(seen).toEqual([0, 10]);
 
     stop();
+  });
+
+  it('validates createStore input', () => {
+    expect(() => createStore(null as any)).toThrow(TypeError);
+    expect(() => createStore({ state: 123 } as any)).toThrow(TypeError);
+  });
+
+  it('auto-disposes when created inside an active effectScope', () => {
+    const useStore = createStore({
+      state: () => ({ count: 1 }),
+      getters: {
+        doubled: (s) => s.count * 2,
+      },
+    });
+    const scope = effectScope();
+    const store = scope.run(() => useStore())!;
+    expect(store.doubled).toBe(2);
+
+    scope.stop();
+    expect(() => store.$state).toThrow('Store has been disposed');
   });
 });

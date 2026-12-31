@@ -1,9 +1,12 @@
 import { defineConfig } from 'athen';
-import pkg from '../package.json';
+import pkg from '../package.json' with { type: 'json' };
 
 export default defineConfig({
   lang: 'en-US',
   title: 'Essor',
+  head: [['link', { rel: 'icon', href: '/logo.png' }]],
+  exclude: ['adr/**', 'release/**', 'wayfinder/**'],
+  onBrokenLinks: 'throw',
   favicon: '/logo.png',
 
   themeConfig: {
@@ -20,12 +23,12 @@ export default defineConfig({
           },
           {
             text: 'API',
-            link: '/zh/api/api',
+            link: '/zh/api/',
             activeMatch: '/api/',
           },
           {
             text: '组件',
-            link: '/zh/components/Fragment',
+            link: '/zh/components/fragment',
             activeMatch: '/components/',
           },
           {
@@ -64,10 +67,6 @@ export default defineConfig({
                 {
                   text: 'Transition 过渡动画',
                   link: '/zh/guide/transition',
-                },
-                {
-                  text: '迁移指南',
-                  link: '/zh/guide/migration',
                 },
               ],
             },
@@ -113,15 +112,15 @@ export default defineConfig({
               items: [
                 {
                   text: 'Fragment',
-                  link: '/zh/components/Fragment',
+                  link: '/zh/components/fragment',
                 },
                 {
                   text: 'Portal',
-                  link: '/zh/components/Portal',
+                  link: '/zh/components/portal',
                 },
                 {
                   text: 'Suspense',
-                  link: '/zh/components/Suspense',
+                  link: '/zh/components/suspense',
                 },
               ],
             },
@@ -133,7 +132,7 @@ export default defineConfig({
               items: [
                 {
                   text: 'API 总览',
-                  link: '/zh/api/api',
+                  link: '/zh/api/',
                 },
               ],
             },
@@ -145,7 +144,6 @@ export default defineConfig({
                 { text: 'effect', link: '/zh/api/effect' },
                 { text: 'watch', link: '/zh/api/watch' },
                 { text: 'reactive', link: '/zh/api/reactive' },
-                { text: 'ref', link: '/zh/api/ref' },
                 { text: 'store', link: '/zh/api/store' },
                 { text: 'effectScope', link: '/zh/api/effect-scope' },
               ],
@@ -157,7 +155,6 @@ export default defineConfig({
                 { text: '生命周期', link: '/zh/api/lifecycle' },
                 { text: '依赖注入', link: '/zh/api/provide-inject' },
                 { text: '批量更新', link: '/zh/api/batch' },
-                { text: '调度器', link: '/zh/api/scheduler' },
               ],
             },
           ],
@@ -184,12 +181,12 @@ export default defineConfig({
           },
           {
             text: 'API',
-            link: '/en/api/api',
+            link: '/en/api/',
             activeMatch: '/api/',
           },
           {
             text: 'Components',
-            link: '/en/components/Fragment',
+            link: '/en/components/fragment',
             activeMatch: '/components/',
           },
           {
@@ -228,10 +225,6 @@ export default defineConfig({
                 {
                   text: 'Transition & TransitionGroup',
                   link: '/en/guide/transition',
-                },
-                {
-                  text: 'Migration Guide',
-                  link: '/en/guide/migration',
                 },
               ],
             },
@@ -277,15 +270,15 @@ export default defineConfig({
               items: [
                 {
                   text: 'Fragment',
-                  link: '/en/components/Fragment',
+                  link: '/en/components/fragment',
                 },
                 {
                   text: 'Portal',
-                  link: '/en/components/Portal',
+                  link: '/en/components/portal',
                 },
                 {
                   text: 'Suspense',
-                  link: '/en/components/Suspense',
+                  link: '/en/components/suspense',
                 },
               ],
             },
@@ -297,7 +290,7 @@ export default defineConfig({
               items: [
                 {
                   text: 'API Overview',
-                  link: '/en/api/api',
+                  link: '/en/api/',
                 },
               ],
             },
@@ -309,7 +302,6 @@ export default defineConfig({
                 { text: 'effect', link: '/en/api/effect' },
                 { text: 'watch', link: '/en/api/watch' },
                 { text: 'reactive', link: '/en/api/reactive' },
-                { text: 'ref', link: '/en/api/ref' },
                 { text: 'store', link: '/en/api/store' },
                 { text: 'effectScope', link: '/en/api/effect-scope' },
               ],
@@ -321,7 +313,6 @@ export default defineConfig({
                 { text: 'Lifecycle', link: '/en/api/lifecycle' },
                 { text: 'Dependency Injection', link: '/en/api/provide-inject' },
                 { text: 'Batch Updates', link: '/en/api/batch' },
-                { text: 'Scheduler', link: '/en/api/scheduler' },
               ],
             },
           ],

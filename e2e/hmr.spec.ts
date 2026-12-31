@@ -2,9 +2,9 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
-import { expect, test } from './test-utils';
+import { expect, test } from './fixtures';
 import type { ConsoleMessage } from '@playwright/test';
-import type { Page } from './test-utils';
+import type { Page } from './fixtures';
 
 const repoRoot = process.cwd();
 const hmrExampleRoot = path.join(repoRoot, 'examples/hmr');

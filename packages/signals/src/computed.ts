@@ -1,15 +1,18 @@
+/**
+ * Lazy derived reactive values (`computed` / `ComputedRefImpl`).
+ */
+
 import { hasChanged, isFunction, warn } from '@estjs/shared';
-import { signalsFlags } from './constants';
-import { activeEffectScope } from './effectScope';
+import { activeEffectScope } from './effect';
 import {
   type Link,
+  NodeFlags,
   type ReactiveNode,
-  ReactiveFlags as SystemReactiveFlags,
+  SignalFlags,
   activeSub,
   checkDirty,
   endTracking,
   link,
-  setIsUntracking,
   shallowPropagate,
   startTracking,
 } from './graph';
@@ -20,16 +23,14 @@ declare const WritableComputedRefSymbol: unique symbol;
 
 interface BaseComputedRef<T, S = T> extends Signal<T, S> {
   [ComputedRefSymbol]: true;
-  /**
-   * @deprecated computed no longer uses effect
-   */
-  effect: ComputedRefImpl;
 }
 
+/** Read-only lazy derived signal returned by `computed(getter)`. */
 export interface ComputedRef<T = any> extends BaseComputedRef<T> {
   readonly value: T;
 }
 
+/** Writable derived signal returned by `computed({ get, set })`. */
 export interface WritableComputedRef<T, S = T> extends BaseComputedRef<T, S> {
   [WritableComputedRefSymbol]: true;
 }
@@ -42,64 +43,18 @@ export interface WritableComputedOptions<T, S = T> {
   set: ComputedSetter<S>;
 }
 
-/**
- * Internal computed reference implementation.
- * @internal
- */
-export class ComputedRefImpl<T = any> implements ReactiveNode {
-  /**
-   * @internal
-   */
-  _value: T | undefined = undefined;
+/** Type guard returning true if `v` is a `computed()` ref. */
+export const isComputed = <T>(v: unknown): v is ComputedRef<T> =>
+  !!(v && (v as Record<PropertyKey, unknown>)[SignalFlags.IS_COMPUTED]);
 
+/** @internal */
+export class ComputedRefImpl<T = any> implements ReactiveNode {
+  _value: T | undefined = undefined;
   subs: Link | undefined = undefined;
   subsTail: Link | undefined = undefined;
   deps: Link | undefined = undefined;
   depsTail: Link | undefined = undefined;
-  flags: SystemReactiveFlags = SystemReactiveFlags.Mutable | SystemReactiveFlags.Dirty;
-
-  /**
-   * @internal
-   */
-
-  // for backwards compat
-  get effect(): this {
-    return this;
-  }
-  // for backwards compat
-  get dep(): ReactiveNode {
-    return this;
-  }
-  /**
-   * For backwards compat.
-   * @internal
-   */
-  get _dirty(): boolean {
-    const flags = this.flags;
-    if (flags & SystemReactiveFlags.Dirty) {
-      return true;
-    }
-    if (flags & SystemReactiveFlags.Pending) {
-      if (checkDirty(this.deps!, this)) {
-        this.flags = flags | SystemReactiveFlags.Dirty;
-        return true;
-      } else {
-        this.flags = flags & ~SystemReactiveFlags.Pending;
-      }
-    }
-    return false;
-  }
-  /**
-   * For backwards compat.
-   * @internal
-   */
-  set _dirty(v: boolean) {
-    if (v) {
-      this.flags |= SystemReactiveFlags.Dirty;
-    } else {
-      this.flags &= ~(SystemReactiveFlags.Dirty | SystemReactiveFlags.Pending);
-    }
-  }
+  flags: NodeFlags = NodeFlags.Mutable | NodeFlags.Dirty;
 
   constructor(
     public fn: ComputedGetter<T>,
@@ -108,28 +63,23 @@ export class ComputedRefImpl<T = any> implements ReactiveNode {
 
   get value(): T {
     const flags = this.flags;
-    if (
-      flags & SystemReactiveFlags.Dirty ||
-      (flags & SystemReactiveFlags.Pending && checkDirty(this.deps!, this))
-    ) {
+    if (flags & NodeFlags.RecursedCheck) {
+      throw new Error('Cycle detected in computed');
+    }
+    if (flags & NodeFlags.Dirty || (flags & NodeFlags.Pending && checkDirty(this.deps!, this))) {
       if (this.update()) {
         const subs = this.subs;
-        if (subs !== undefined) {
-          shallowPropagate(subs);
-        }
+        if (subs !== undefined) shallowPropagate(subs);
       }
-    } else if (flags & SystemReactiveFlags.Pending) {
-      this.flags = flags & ~SystemReactiveFlags.Pending;
+    } else if (flags & NodeFlags.Pending) {
+      this.flags = flags & ~NodeFlags.Pending;
     }
-    if (activeSub !== undefined) {
-      link(this, activeSub);
-    } else if (activeEffectScope !== undefined) {
-      link(this, activeEffectScope);
-    }
+    if (activeSub !== undefined) link(this, activeSub);
+    else if (activeEffectScope !== undefined) activeEffectScope.trackComputed(this);
     return this._value!;
   }
 
-  set value(newValue) {
+  set value(newValue: T) {
     if (this.setter) {
       this.setter(newValue);
     } else if (__DEV__) {
@@ -137,54 +87,37 @@ export class ComputedRefImpl<T = any> implements ReactiveNode {
     }
   }
 
+  /** Re-evaluates `fn` with fresh dependency tracking; returns true if the value changed. */
   update(): boolean {
     const prevSub = startTracking(this);
-    const prevUntracking = setIsUntracking(false);
+    let threw = true;
     try {
       const oldValue = this._value;
       const newValue = this.fn(oldValue);
+      threw = false;
       if (hasChanged(oldValue, newValue)) {
         this._value = newValue;
         return true;
       }
       return false;
     } finally {
-      setIsUntracking(prevUntracking);
       endTracking(this, prevSub);
+      if (threw) this.flags |= NodeFlags.Dirty;
     }
+  }
+
+  get __isComputed__(): true {
+    return true;
+  }
+
+  get __isSignals__(): true {
+    return true;
   }
 }
 
 /**
- * Takes a getter function and returns a readonly reactive ref object for the
- * returned value from the getter. It can also take an object with get and set
- * functions to create a writable ref object.
- *
- * @example
- * ```js
- * // Creating a readonly computed ref:
- * const count = ref(1)
- * const plusOne = computed(() => count.value + 1)
- *
- * console.log(plusOne.value) // 2
- * plusOne.value++ // error
- * ```
- *
- * ```js
- * // Creating a writable computed ref:
- * const count = ref(1)
- * const plusOne = computed({
- *   get: () => count.value + 1,
- *   set: (val) => {
- *     count.value = val - 1
- *   }
- * })
- *
- * plusOne.value = 1
- * console.log(count.value) // 0
- * ```
- *
- * @param getter - Function that produces the next value.
+ * Creates a lazy computed signal that re-evaluates only when read after one of
+ * its reactive dependencies changes. Pass `{ get, set }` for a writable computed.
  */
 export function computed<T>(getter: ComputedGetter<T>): ComputedRef<T>;
 export function computed<T, S = T>(
@@ -192,26 +125,8 @@ export function computed<T, S = T>(
 ): WritableComputedRef<T, S>;
 /*@__NO_SIDE_EFFECTS__*/
 export function computed<T>(getterOrOptions: ComputedGetter<T> | WritableComputedOptions<T>) {
-  let getter: ComputedGetter<T>;
-  let setter: ComputedSetter<T> | undefined;
-
   if (isFunction(getterOrOptions)) {
-    getter = getterOrOptions;
-  } else {
-    getter = getterOrOptions.get;
-    setter = getterOrOptions.set;
+    return new ComputedRefImpl(getterOrOptions, undefined) as any;
   }
-
-  const cRef = new ComputedRefImpl(getter, setter);
-
-  return cRef as any;
+  return new ComputedRefImpl(getterOrOptions.get, getterOrOptions.set) as any;
 }
-
-// Brand on the prototype so `isComputed` (and `watch`) can recognise computed refs.
-// Essor marks computed with IS_SIGNAL so `isSignal(computed)` is true; the
-// equivalent is IS_SIGNAL, which makes reactive/unSignal/toValue unwrap computed.
-(ComputedRefImpl.prototype as any)[signalsFlags.IS_COMPUTED] = true;
-(ComputedRefImpl.prototype as any)[signalsFlags.IS_SIGNAL] = true;
-
-export const isComputed = <T>(v: unknown): v is ComputedRef<T> =>
-  !!(v && (v as Record<PropertyKey, unknown>)[signalsFlags.IS_COMPUTED]);

@@ -13,8 +13,6 @@ temp
 .temp
 coverage
 .eslintcache
-.gitlogmap
-version.ts
 commit.*
 test-results
 /test-results/
@@ -24,3 +22,5 @@ test-results
 .turbo
 dist-rspack
 temp-rspack
+benchmark/results/
+benchmark/frameworks/

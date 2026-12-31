@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { getTransform } from './transform';
 const transformCode = getTransform('props', { hmr: false });
 describe('jsx props transform', () => {
+  it('transforms destructured props on an anonymous default arrow component', () => {
+    const output = transformCode('export default ({ title }) => <h1>{title}</h1>;');
+    expect(output).toContain('export default');
+    expect(output).toContain('__props.title');
+  });
+
   it('should replace function parameter with "props"', () => {
     const input = `
-      function testFunction({ prop1, prop2 }) {
+      function TestFunction({ prop1, prop2 }) {
         return <div prop1={prop1} prop2={prop2} />;
       }
     `;
@@ -14,7 +20,7 @@ describe('jsx props transform', () => {
 
   it('should work with rest pattern props', () => {
     const input = `
-      function testFunction({ prop1, prop2, ...restProps }) {
+      function TestFunction({ prop1, prop2, ...restProps }) {
         return <div prop1={prop1} prop2={prop2} {...restProps} />;
       }
     `;
@@ -25,7 +31,7 @@ describe('jsx props transform', () => {
 
   it('should work with rest value props', () => {
     const input = `
-      function testFunction({ prop1, prop2, ...restProps }) {
+      function TestFunction({ prop1, prop2, ...restProps }) {
         return <div prop1={prop1} prop2={prop2} rest={{...restProps}} />;
       }
     `;
@@ -36,7 +42,7 @@ describe('jsx props transform', () => {
 
   it('should work with deep props', () => {
     const input = `
-      function testFunction({ prop1: { prop2: { prop3: {prop4 ,prop5}} } }) {
+      function TestFunction({ prop1: { prop2: { prop3: {prop4 ,prop5}} } }) {
         return <div prop4={prop4} prop5={prop5}/>;
       }
     `;
@@ -48,7 +54,7 @@ describe('jsx props transform', () => {
 
   it("should replace function parameter with 'props' when it's an object", () => {
     const input = `
-      function testFunction({ prop1, prop2 },otherProps) {
+      function TestFunction({ prop1, prop2 },otherProps) {
         return <div prop1={prop1} prop2={prop2} >{otherProps}</div>;
       }
     `;
@@ -58,7 +64,7 @@ describe('jsx props transform', () => {
   });
   it('should not work with array props', () => {
     const input = `
-      function testFunction([prop1, prop2],otherProps) {
+      function TestFunction([prop1, prop2],otherProps) {
         return <div prop1={prop1} prop2={prop2} >{otherProps}</div>;
       }
     `;
@@ -68,7 +74,7 @@ describe('jsx props transform', () => {
   });
   it('should not work with not pattern props', () => {
     const input = `
-      function testFunction(prop1, prop2) {
+      function TestFunction(prop1, prop2) {
         return <div prop1={prop1} prop2={prop2} />;
       }
     `;
@@ -78,7 +84,7 @@ describe('jsx props transform', () => {
   });
   it('should work just rest props', () => {
     const input = `
-      function testFunction({ ...restProps}) {
+      function TestFunction({ ...restProps}) {
         return <div prop1={restProps.$prop1} prop2={restProps.prop2} rest={{
           ...restProps
         }} />;
@@ -91,7 +97,7 @@ describe('jsx props transform', () => {
 
   it('should work with computed property names', () => {
     const input = `
-      function testFunction({ [computedProp]: value }) {
+      function TestFunction({ [computedProp]: value }) {
         return <div prop={value} />;
       }
     `;
@@ -100,7 +106,7 @@ describe('jsx props transform', () => {
 
   it('should work with default values', () => {
     const input = `
-      function testFunction({ prop1 = 'default1', prop2 = 42 }) {
+      function TestFunction({ prop1 = 'default1', prop2 = 42 }) {
         return <div prop1={prop1} prop2={prop2} />;
       }
     `;
@@ -109,7 +115,7 @@ describe('jsx props transform', () => {
 
   it('should work with nested destructuring and defaults', () => {
     const input = `
-      function testFunction({ user: { name = 'John', age = 25 } = {} }) {
+      function TestFunction({ user: { name = 'John', age = 25 } = {} }) {
         return <div name={name} age={age} />;
       }
     `;
@@ -118,7 +124,7 @@ describe('jsx props transform', () => {
 
   it('should work with array destructuring in object pattern', () => {
     const input = `
-      function testFunction({ items: [first, second] }) {
+      function TestFunction({ items: [first, second] }) {
         return <div first={first} second={second} />;
       }
     `;
@@ -127,7 +133,7 @@ describe('jsx props transform', () => {
 
   it('should work with complex nested patterns', () => {
     const input = `
-      function testFunction({
+      function TestFunction({
         user: {
           name,
           contacts: [primary = {}, ...others],
@@ -150,7 +156,7 @@ describe('jsx props transform', () => {
 
   it('should work with function parameters', () => {
     const input = `
-      function testFunction({ callback = () => {} }) {
+      function TestFunction({ callback = () => {} }) {
         return <button onClick={callback}>Click me</button>;
       }
     `;
@@ -192,7 +198,7 @@ describe('jsx props transform', () => {
 
   it('should work with multiple parameters including object pattern', () => {
     const input = `
-      function testFunction(first, { prop1, prop2 }, last) {
+      function TestFunction(first, { prop1, prop2 }, last) {
         return <div first={first} prop1={prop1} prop2={prop2} last={last} />;
       }
     `;
@@ -213,7 +219,7 @@ describe('jsx props transform', () => {
 
   it('should work with async functions', () => {
     const input = `
-      async function testFunction({ prop1, prop2 }) {
+      async function TestFunction({ prop1, prop2 }) {
         const result = await someAsyncOperation();
         return <div prop1={prop1} prop2={prop2} result={result} />;
       }
@@ -223,7 +229,7 @@ describe('jsx props transform', () => {
 
   it('should work with generator functions', () => {
     const input = `
-      function* testFunction({ prop1, prop2 }) {
+      function* TestFunction({ prop1, prop2 }) {
         yield <div prop1={prop1} />;
         yield <div prop2={prop2} />;
       }
@@ -233,7 +239,7 @@ describe('jsx props transform', () => {
 
   it('should work with async generator functions', () => {
     const input = `
-      async function* testFunction({ prop1, prop2 }) {
+      async function* TestFunction({ prop1, prop2 }) {
       return <div prop2={prop2} />;
       }
     `;
@@ -256,7 +262,7 @@ describe('jsx props transform', () => {
 
   it('should keep a Set default value', () => {
     const input = `
-      function testFunction({ tags = new Set([1, 2]) }) {
+      function TestFunction({ tags = new Set([1, 2]) }) {
         return <div tags={tags} />;
       }
     `;
@@ -265,7 +271,7 @@ describe('jsx props transform', () => {
 
   it('should keep a Map default value', () => {
     const input = `
-      function testFunction({ cache = new Map([['a', 1]]) }) {
+      function TestFunction({ cache = new Map([['a', 1]]) }) {
         return <div cache={cache} />;
       }
     `;
@@ -274,7 +280,7 @@ describe('jsx props transform', () => {
 
   it('should keep an array default value', () => {
     const input = `
-      function testFunction({ list = [1, 2, 3] }) {
+      function TestFunction({ list = [1, 2, 3] }) {
         return <div list={list} />;
       }
     `;
@@ -283,7 +289,7 @@ describe('jsx props transform', () => {
 
   it('should keep an object default value', () => {
     const input = `
-      function testFunction({ config = { theme: 'dark', nested: { a: 1 } } }) {
+      function TestFunction({ config = { theme: 'dark', nested: { a: 1 } } }) {
         return <div config={config} />;
       }
     `;
@@ -294,7 +300,7 @@ describe('jsx props transform', () => {
 
   it('should array-destructure an iterable (Set/Map/generator) via spread', () => {
     const input = `
-      function testFunction({ items: [first, second] }) {
+      function TestFunction({ items: [first, second] }) {
         return <div first={first} second={second} />;
       }
     `;
@@ -303,7 +309,7 @@ describe('jsx props transform', () => {
 
   it('should destructure Map entries via nested array pattern', () => {
     const input = `
-      function testFunction({ entries: [[key, value]] }) {
+      function TestFunction({ entries: [[key, value]] }) {
         return <div key={key} value={value} />;
       }
     `;
@@ -312,7 +318,7 @@ describe('jsx props transform', () => {
 
   it('should destructure a string prop by character', () => {
     const input = `
-      function testFunction({ name: [initial, ...restChars] }) {
+      function TestFunction({ name: [initial, ...restChars] }) {
         return <div initial={initial} rest={restChars} />;
       }
     `;
@@ -321,7 +327,7 @@ describe('jsx props transform', () => {
 
   it('should array-destructure with element defaults from an iterable', () => {
     const input = `
-      function testFunction({ items: [first = 'a', second = 'b'] = [] }) {
+      function TestFunction({ items: [first = 'a', second = 'b'] = [] }) {
         return <div first={first} second={second} />;
       }
     `;
@@ -330,7 +336,7 @@ describe('jsx props transform', () => {
 
   it('should handle nested array-in-array patterns', () => {
     const input = `
-      function testFunction({ matrix: [[a, b], [c, d]] }) {
+      function TestFunction({ matrix: [[a, b], [c, d]] }) {
         return <div a={a} b={b} c={c} d={d} />;
       }
     `;
@@ -339,7 +345,7 @@ describe('jsx props transform', () => {
 
   it('should handle array of objects', () => {
     const input = `
-      function testFunction({ list: [{ id, name }, { id: id2 }] }) {
+      function TestFunction({ list: [{ id, name }, { id: id2 }] }) {
         return <div id={id} name={name} id2={id2} />;
       }
     `;
@@ -350,7 +356,7 @@ describe('jsx props transform', () => {
 
   it('should resolve deep object structure with defaults at each level', () => {
     const input = `
-      function testFunction({ a: { b: { c = 1 } = {} } = {} }) {
+      function TestFunction({ a: { b: { c = 1 } = {} } = {} }) {
         return <div c={c} />;
       }
     `;
@@ -359,7 +365,7 @@ describe('jsx props transform', () => {
 
   it('should resolve deep structure with a container default at depth', () => {
     const input = `
-      function testFunction({ config: { tags = new Set(), items = [] } = {} }) {
+      function TestFunction({ config: { tags = new Set(), items = [] } = {} }) {
         return <div tags={tags} items={items} />;
       }
     `;
@@ -368,7 +374,7 @@ describe('jsx props transform', () => {
 
   it('should keep a deep object literal as a top-level default', () => {
     const input = `
-      function testFunction({ user = { profile: { name: 'anon' } } }) {
+      function TestFunction({ user = { profile: { name: 'anon' } } }) {
         return <div user={user} />;
       }
     `;
@@ -379,7 +385,7 @@ describe('jsx props transform', () => {
 
   it('should handle alias combined with default', () => {
     const input = `
-      function testFunction({ a: renamed = 5 }) {
+      function TestFunction({ a: renamed = 5 }) {
         return <div value={renamed} />;
       }
     `;
@@ -388,7 +394,7 @@ describe('jsx props transform', () => {
 
   it('should handle numeric and string-literal keys', () => {
     const input = `
-      function testFunction({ 0: zero, 'data-id': dataId }) {
+      function TestFunction({ 0: zero, 'data-id': dataId }) {
         return <div zero={zero} dataId={dataId} />;
       }
     `;
@@ -397,7 +403,7 @@ describe('jsx props transform', () => {
 
   it('should handle nested object rest at depth', () => {
     const input = `
-      function testFunction({ user: { name, ...others } }) {
+      function TestFunction({ user: { name, ...others } }) {
         return <div name={name} others={{ ...others }} />;
       }
     `;
@@ -406,7 +412,7 @@ describe('jsx props transform', () => {
 
   it('should handle a binding used at multiple sites', () => {
     const input = `
-      function testFunction({ value = 0 }) {
+      function TestFunction({ value = 0 }) {
         return <div a={value} b={value} c={value} />;
       }
     `;
@@ -417,7 +423,7 @@ describe('jsx props transform', () => {
 
   it('should resolve a default that references a sibling prop', () => {
     const input = `
-      function testFunction({ id, key = id }) {
+      function TestFunction({ id, key = id }) {
         return <div id={id} key={key} />;
       }
     `;
@@ -426,7 +432,7 @@ describe('jsx props transform', () => {
 
   it('should resolve a chain of sibling-referencing defaults', () => {
     const input = `
-      function testFunction({ a = 1, b = a, c = b }) {
+      function TestFunction({ a = 1, b = a, c = b }) {
         return <div a={a} b={b} c={c} />;
       }
     `;
@@ -435,7 +441,7 @@ describe('jsx props transform', () => {
 
   it('should resolve a sibling reference inside a default expression', () => {
     const input = `
-      function testFunction({ count = 0, label = 'n=' + count }) {
+      function TestFunction({ count = 0, label = 'n=' + count }) {
         return <div count={count} label={label} />;
       }
     `;
@@ -444,7 +450,7 @@ describe('jsx props transform', () => {
 
   it('should exclude a computed key from a sibling rest at runtime', () => {
     const input = `
-      function testFunction({ [dynamicKey]: value, ...rest }) {
+      function TestFunction({ [dynamicKey]: value, ...rest }) {
         return <div value={value} {...rest} />;
       }
     `;

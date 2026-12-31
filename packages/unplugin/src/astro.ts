@@ -1,13 +1,12 @@
-import unplugin from './index';
+import vitePlugin from './vite';
 import type { Options } from './types';
 
-export default (options: Options): any => ({
+export default (options?: Options): any => ({
   name: 'unplugin-essor',
   hooks: {
-    // eslint-disable-next-line require-await
-    'astro:config:setup': async (astro: any) => {
+    'astro:config:setup': (astro: any) => {
       astro.config.vite.plugins ||= [];
-      astro.config.vite.plugins.push(unplugin.vite(options));
+      astro.config.vite.plugins.push(vitePlugin(options));
     },
   },
 });

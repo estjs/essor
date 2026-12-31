@@ -1,0 +1,15 @@
+{
+  "extends": "../../../../../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "essor",
+    "baseUrl": "../../../../../",
+    "paths": {
+      "essor": ["packages/essor/dist/essor.d.ts"],
+      "essor/server": ["packages/essor/dist/server.d.ts"]
+    },
+    "types": [],
+    "noEmit": true
+  },
+  "include": ["./index.tsx"]
+}

@@ -7,20 +7,20 @@ const _t$ = /*#__PURE__*/_template$("<div>Hello");
 function App() {
   return _t$();
 }
-App.__signature = "1b4tsqg";
+App.__signature = "1ov7f0d";
 App.__hmrId = "1q9dts2:App";
 const __$registry$__ = [App];"
 `;
 
 exports[`hMR transformation > should handle multiple createComponent aliases 1`] = `
-"import { template as _template$, child as _child$, createComponent as _createComponent$, insert as _insert$ } from "essor";
+"import { template as _template$, insert as _insert$ } from "essor";
 import { createApp, signal } from 'essor';
 const _t$ = /*#__PURE__*/_template$("<div>Counter");
 const _t$2 = /*#__PURE__*/_template$("<div>");
 function Counter() {
   return _t$();
 }
-Counter.__signature = "1dpi21a";
+Counter.__signature = "1l93f2j";
 Counter.__hmrId = "1q9dts2:Counter";
 function App() {
   function Counter1() {
@@ -29,14 +29,11 @@ function App() {
     }
     return _t$();
   }
-  return (() => {
-    const _el$ = _t$2();
-    const _n$ = _child$(_el$);
-    _insert$(_el$, __$createHMRComponent$__(Counter, {}), _n$);
-    return _el$;
-  })();
+  const _el$ = _t$2();
+  _insert$(_el$, __$createHMRComponent$__(Counter, {}));
+  return _el$;
 }
-App.__signature = "jtt6lc";
+App.__signature = "10u94hu";
 App.__hmrId = "1q9dts2:App";
 const _app = createApp(__$createHMRComponent$__(App), 'root');
 import.meta.hot?.dispose(() => _app?.unmount?.());
@@ -60,7 +57,7 @@ const _t$ = /*#__PURE__*/_template$("<div>Hello");
 function App() {
   return _t$();
 }
-App.__signature = "1b4tsqg";
+App.__signature = "1ov7f0d";
 App.__hmrId = "1q9dts2:App";
 __$createHMRComponent$__(App);
 const __$registry$__ = [App];"
@@ -73,7 +70,7 @@ const _t$ = /*#__PURE__*/_template$("<div>Hello");
 function App() {
   return _t$();
 }
-App.__signature = "1b4tsqg";
+App.__signature = "1ov7f0d";
 App.__hmrId = "1q9dts2:App";
 const _app = createApp(__$createHMRComponent$__(App), 'root');
 import.meta.hot?.dispose(() => _app?.unmount?.());

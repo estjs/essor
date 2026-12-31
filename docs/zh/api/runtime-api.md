@@ -1,6 +1,6 @@
 # Runtime API
 
-本文档介绍 `@estjs/template` 包提供的核心运行时 API，包括应用挂载、模板创建、列表渲染和异步资源管理。
+本文档介绍 `essor` 包提供的核心运行时 API，包括应用挂载、模板创建、列表渲染和异步资源管理。
 
 ## createApp
 
@@ -34,6 +34,33 @@ const app = createApp(App, '#root');
 
 // 稍后卸载应用
 app?.unmount();
+```
+
+## createComponent
+
+需要直接控制单个组件实例时，可使用 `createComponent`，无需创建完整应用。
+
+```ts
+function createComponent<P extends ComponentProps>(
+  component: ComponentFn<P>,
+  props?: P,
+): Component<P>;
+```
+
+- `mount(parent, before?)` 挂载实例。实例已挂载时再次调用只移动现有节点，不会重新执行组件。若 `before` 不是 `parent` 的子节点，节点会追加到末尾。
+- `update(props)` 替换活动 props 描述符并刷新根节点绑定，不会重新执行组件函数。
+- `forceUpdate()` 销毁当前作用域后重新挂载组件。
+- `destroy()` 移除当前 DOM 并释放作用域；实例保留 props，之后可以再次挂载。
+
+```ts
+import { createComponent } from 'essor';
+import Card from './Card';
+
+const container = document.querySelector('#app')!;
+const card = createComponent(Card, { title: 'Account' });
+card.mount(container);
+card.update({ title: 'Settings' });
+card.destroy();
 ```
 
 **跨应用共享状态:**
@@ -121,12 +148,32 @@ function Card() {
 }
 ```
 
+## Show
+
+根据响应式条件渲染一个分支。选中的分支变化时，运行时会销毁旧分支的作用域。
+
+```tsx
+import { Show } from 'essor';
+
+<Show when={$user} fallback={<p>请先登录</p>}>
+  {(user) => <p>欢迎，{user.name}</p>}
+</Show>
+```
+
+`when` 可接收普通值、signal 或 accessor。设置 `keyed: true` 后，子函数接收当前 truthy 值，值变化时重新渲染；默认模式下，子函数接收 accessor，并在当前分支内读取最新值。
+
+```tsx
+<Show when={$user} keyed>
+  {(user) => <UserCard user={user} />}
+</Show>
+```
+
 ## For
 
 高效的列表渲染组件，使用基于 key 的 diff 算法，最小化 DOM 操作。
 
 ```tsx
-import { For } from '@estjs/template';
+import { For } from 'essor';
 ```
 
 ### Props
@@ -179,7 +226,7 @@ function TodoList() {
 渲染多个子节点而不需要包装 DOM 节点。
 
 ```tsx
-import { Fragment } from '@estjs/template';
+import { Fragment } from 'essor';
 
 function List() {
   return (
@@ -210,7 +257,7 @@ function List() {
 将子节点渲染到指定的 DOM 节点中，常用于模态框、下拉菜单和工具提示。
 
 ```tsx
-import { Portal } from '@estjs/template';
+import { Portal } from 'essor';
 
 function Modal({ children }) {
   return (
@@ -232,7 +279,7 @@ function Modal({ children }) {
 管理异步加载状态，在异步资源加载期间显示 fallback UI。
 
 ```tsx
-import { Suspense } from '@estjs/template';
+import { Suspense } from 'essor';
 
 function AsyncPage() {
   return (
@@ -244,6 +291,23 @@ function AsyncPage() {
 ```
 
 当被 `Suspense` 包裹的组件或资源发起异步请求时，fallback 会自动显示。所有异步操作完成后，实际内容会被渲染。
+
+## defineAsyncComponent
+
+通过动态 import 创建组件。加载器可以返回组件函数，也可以返回包含默认组件导出的模块。
+
+```tsx
+import { defineAsyncComponent } from 'essor';
+
+const Chart = defineAsyncComponent(() => import('./Chart'), {
+  loading: () => <p>图表加载中…</p>,
+  error: ({ error, retry }) => <button onClick={retry}>{error.message}</button>,
+  delay: 200,
+  timeout: 10_000,
+});
+```
+
+`delay` 默认为 200 毫秒，`timeout` 可选。`ssr` 指定服务端行为：默认的 `'blocking'` 会在服务端加载组件；`'client-only'` 在服务端输出空内容，并在浏览器中加载。
 
 ## createResource
 
@@ -268,7 +332,7 @@ function createResource<T>(
 ### 示例
 
 ```tsx
-import { createResource } from '@estjs/template';
+import { createResource } from 'essor';
 
 function UserProfile({ userId }) {
   const [user, { refetch }] = createResource(async (signal) => {

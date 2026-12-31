@@ -1,5 +1,6 @@
 import process from 'node:process';
 import { defineConfig } from 'tsup';
+import pkg from './package.json';
 
 const env = process.env.NODE_ENV;
 const isDev = env !== 'production';
@@ -19,5 +20,6 @@ export default defineConfig({
   tsconfig: './tsconfig.json',
   define: {
     __DEV__: `${isDev}`,
+    __VERSION__: JSON.stringify(pkg.version),
   },
 });

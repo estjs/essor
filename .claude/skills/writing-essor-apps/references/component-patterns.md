@@ -38,7 +38,7 @@ import { For } from 'essor';
 | `key` | `(item: T, index: number) => unknown` | Identity fn |
 | `fallback` | `() => AnyNode` | Empty state |
 
-**Key behavior (v0.0.16+):** Keys only need uniqueness within current rendering, not globally.
+**Key behavior (Essor 1.0):** Keys only need uniqueness within current rendering, not globally.
 
 ## Suspense — Async Boundary
 

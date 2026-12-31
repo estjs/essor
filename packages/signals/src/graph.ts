@@ -1,42 +1,59 @@
 /**
- * Reactive graph core copied from alien-signals.
- * @see https://github.com/stackblitz/alien-signals
- *
- * This is a from-scratch implementation of the push-pull reactive algorithm
- * popularised by alien-signals: a doubly linked bipartite graph of dependency
- * nodes and subscriber nodes, joined by intrusive {@link Link} edges. Every
- * traversal here is iterative, so a graph tens of thousands of levels deep
- * never grows the call stack.
- *
- * The algorithm is pure graph mechanics. Three behaviours that require knowing
- * what a node *is* — how to re-evaluate it, how to schedule it, and what to do
- * when it loses its last subscriber — are injected by the runtime through
- * {@link createReactiveSystem}. Signals, computeds, and effects are all just
- * {@link ReactiveNode}s wearing different flag bits.
+ * Push-pull reactive dependency graph inspired by alien-signals.
+ * Nodes share intrusive doubly-linked {@link Link} edges. `propagate` and
+ * `checkDirty` are iterative; reading a cold computed chain recurses through
+ * its getters.
  */
 
 import { warn } from '@estjs/shared';
-import type { EffectScope } from './effectScope';
-import type { ReactiveEffect as Effect } from './effect';
-export interface ComputedNode extends ReactiveNode {
+import type { ReactiveEffect } from './effect';
+import type { Signal } from './signal';
+
+export const SignalFlags = {
+  IS_REACTIVE: '__isReactive__',
+  IS_SHALLOW: '__isShallow__',
+  RAW: '__raw__',
+  SKIP: '__skip__',
+  IS_SIGNAL: '__isSignals__',
+  IS_COMPUTED: '__isComputed__',
+  ARRAY_ITERATE: '__arrayIterate__',
+  WRAP_ITEM: '__wrapItem__',
+} as const;
+
+export const enum NodeFlags {
+  None = 0,
+  Mutable = 1,
+  Watching = 1 << 1,
+  RecursedCheck = 1 << 2,
+  Recursed = 1 << 3,
+  Dirty = 1 << 4,
+  Pending = 1 << 5,
+  AllowRecurse = 1 << 6,
+  Paused = 1 << 7,
+  ReturnCleanup = 1 << 8,
+  Stop = 1 << 9,
+  IsShallow = 1 << 10,
+}
+
+export interface UpdatableNode extends ReactiveNode {
   update(): boolean;
 }
 
-type Computed = ComputedNode;
 export interface ReactiveNode {
   deps?: Link;
   depsTail?: Link;
   subs?: Link;
   subsTail?: Link;
-  flags: ReactiveFlags;
+  flags: NodeFlags;
+  /** Called by `unlink` when the final subscriber detaches from a leaf dep. */
+  onEmpty?(): void;
 }
 
 export interface Link {
-  version: number;
-  dep: ReactiveNode | Computed | Effect | EffectScope;
-  sub: ReactiveNode | Computed | Effect | EffectScope;
-  prevSub: Link | undefined;
-  nextSub: Link | undefined;
+  dep: ReactiveNode;
+  sub: ReactiveNode;
+  prevSub?: Link;
+  nextSub?: Link;
   prevDep: Link | undefined;
   nextDep: Link | undefined;
 }
@@ -46,52 +63,26 @@ interface Stack<T> {
   prev: Stack<T> | undefined;
 }
 
-export const enum ReactiveFlags {
-  None = 0,
-  Mutable = 1,
-  Watching = 1 << 1,
-  RecursedCheck = 1 << 2,
-  Recursed = 1 << 3,
-  Dirty = 1 << 4,
-  Pending = 1 << 5,
+/** Type guard returning true if `s` is a `Signal` (including `shallowSignal` and `computed`). */
+export function isSignal<T = any>(s: unknown): s is Signal<T>;
+/*@__NO_SIDE_EFFECTS__*/
+export function isSignal(s: any): s is Signal {
+  return s ? s[SignalFlags.IS_SIGNAL] === true : false;
 }
 
-const notifyBuffer: (Effect | undefined)[] = [];
+const notifyBuffer: (ReactiveEffect | undefined)[] = [];
 
 export let batchDepth = 0;
 export let activeSub: ReactiveNode | undefined = undefined;
 
-let runDepth = 0;
-let isUntracking = false;
-
-export function getIsUntracking(): boolean {
-  return isUntracking;
-}
-
-export function setIsUntracking(value: boolean): boolean {
-  const prev = isUntracking;
-  isUntracking = value;
-  return prev;
-}
-
-export function incRunDepth(): void {
-  ++runDepth;
-}
-
-export function decRunDepth(): void {
-  --runDepth;
-}
-
-let globalVersion = 0;
+let flushing = false;
 let notifyIndex = 0;
 let notifyBufferLength = 0;
 
 export function setActiveSub(sub?: ReactiveNode): ReactiveNode | undefined {
-  try {
-    return activeSub;
-  } finally {
-    activeSub = sub;
-  }
+  const previous = activeSub;
+  activeSub = sub;
+  return previous;
 }
 
 export function startBatch(): void {
@@ -104,49 +95,36 @@ export function endBatch(): void {
   }
 }
 
+/**
+ * Records a dependency edge from `dep` to `sub`. Reuses the existing `Link`
+ * slot in place when dependencies are read in the same order as the previous
+ * run (common steady-state case), avoiding heap allocations on re-renders.
+ */
 export function link(dep: ReactiveNode, sub: ReactiveNode): void {
-  if (isUntracking) {
-    return;
-  }
   const prevDep = sub.depsTail;
-  if (prevDep !== undefined && prevDep.dep === dep) {
-    return;
-  }
+  if (prevDep !== undefined && prevDep.dep === dep) return;
   const nextDep = prevDep !== undefined ? prevDep.nextDep : sub.deps;
   if (nextDep !== undefined && nextDep.dep === dep) {
-    nextDep.version = globalVersion;
     sub.depsTail = nextDep;
     return;
   }
   const prevSub = dep.subsTail;
-  if (prevSub !== undefined && prevSub.version === globalVersion && prevSub.sub === sub) {
-    return;
-  }
-  const newLink =
-    (sub.depsTail =
-    dep.subsTail =
-      {
-        version: globalVersion,
-        dep,
-        sub,
-        prevDep,
-        nextDep,
-        prevSub,
-        nextSub: undefined,
-      });
-  if (nextDep !== undefined) {
-    nextDep.prevDep = newLink;
-  }
-  if (prevDep !== undefined) {
-    prevDep.nextDep = newLink;
-  } else {
-    sub.deps = newLink;
-  }
-  if (prevSub !== undefined) {
-    prevSub.nextSub = newLink;
-  } else {
-    dep.subs = newLink;
-  }
+  if (prevSub !== undefined && prevSub.sub === sub && isValidLink(prevSub, sub)) return;
+
+  const newLink: Link = {
+    dep,
+    sub,
+    prevDep,
+    nextDep,
+    prevSub,
+    nextSub: undefined,
+  };
+  sub.depsTail = dep.subsTail = newLink;
+  if (nextDep !== undefined) nextDep.prevDep = newLink;
+  if (prevDep !== undefined) prevDep.nextDep = newLink;
+  else sub.deps = newLink;
+  if (prevSub !== undefined) prevSub.nextSub = newLink;
+  else dep.subs = newLink;
 }
 
 export function unlink(link: Link, sub: ReactiveNode = link.sub): Link | undefined {
@@ -155,21 +133,14 @@ export function unlink(link: Link, sub: ReactiveNode = link.sub): Link | undefin
   const nextDep = link.nextDep;
   const nextSub = link.nextSub;
   const prevSub = link.prevSub;
-  if (nextDep !== undefined) {
-    nextDep.prevDep = prevDep;
-  } else {
-    sub.depsTail = prevDep;
-  }
-  if (prevDep !== undefined) {
-    prevDep.nextDep = nextDep;
-  } else {
-    sub.deps = nextDep;
-  }
-  if (nextSub !== undefined) {
-    nextSub.prevSub = prevSub;
-  } else {
-    dep.subsTail = prevSub;
-  }
+
+  if (nextDep !== undefined) nextDep.prevDep = prevDep;
+  else sub.depsTail = prevDep;
+  if (prevDep !== undefined) prevDep.nextDep = nextDep;
+  else sub.deps = nextDep;
+  if (nextSub !== undefined) nextSub.prevSub = prevSub;
+  else dep.subsTail = prevSub;
+
   if (prevSub !== undefined) {
     prevSub.nextSub = nextSub;
   } else if ((dep.subs = nextSub) === undefined) {
@@ -178,7 +149,9 @@ export function unlink(link: Link, sub: ReactiveNode = link.sub): Link | undefin
       do {
         toRemove = unlink(toRemove, dep);
       } while (toRemove !== undefined);
-      dep.flags |= ReactiveFlags.Dirty;
+      dep.flags |= NodeFlags.Dirty;
+    } else if (dep.onEmpty !== undefined) {
+      dep.onEmpty();
     }
   }
   return nextDep;
@@ -193,39 +166,30 @@ export function propagate(link: Link): void {
     const sub = link.sub;
     let flags = sub.flags;
 
-    if (flags & (ReactiveFlags.Mutable | ReactiveFlags.Watching)) {
+    if (flags & (NodeFlags.Mutable | NodeFlags.Watching)) {
       if (
         !(
           flags &
-          (ReactiveFlags.RecursedCheck |
-            ReactiveFlags.Recursed |
-            ReactiveFlags.Dirty |
-            ReactiveFlags.Pending)
+          (NodeFlags.RecursedCheck | NodeFlags.Recursed | NodeFlags.Dirty | NodeFlags.Pending)
         )
       ) {
-        sub.flags = flags | ReactiveFlags.Pending;
-        if (runDepth) {
-          sub.flags |= ReactiveFlags.Recursed;
-        }
-      } else if (!(flags & (ReactiveFlags.RecursedCheck | ReactiveFlags.Recursed))) {
-        flags = ReactiveFlags.None;
-      } else if (!(flags & ReactiveFlags.RecursedCheck)) {
-        sub.flags = (flags & ~ReactiveFlags.Recursed) | ReactiveFlags.Pending;
-      } else if (
-        !(flags & (ReactiveFlags.Dirty | ReactiveFlags.Pending)) &&
-        isValidLink(link, sub)
-      ) {
-        sub.flags = flags | ReactiveFlags.Recursed | ReactiveFlags.Pending;
-        flags &= ReactiveFlags.Mutable;
+        sub.flags = flags | NodeFlags.Pending;
+      } else if (!(flags & (NodeFlags.RecursedCheck | NodeFlags.Recursed))) {
+        flags = NodeFlags.None;
+      } else if (!(flags & NodeFlags.RecursedCheck)) {
+        sub.flags = (flags & ~NodeFlags.Recursed) | NodeFlags.Pending;
+      } else if (!(flags & (NodeFlags.Dirty | NodeFlags.Pending)) && isValidLink(link, sub)) {
+        sub.flags = flags | NodeFlags.Recursed | NodeFlags.Pending;
+        flags &= NodeFlags.Mutable;
       } else {
-        flags = ReactiveFlags.None;
+        flags = NodeFlags.None;
       }
 
-      if (flags & ReactiveFlags.Watching) {
-        notifyBuffer[notifyBufferLength++] = sub as Effect;
+      if (flags & NodeFlags.Watching) {
+        notifyBuffer[notifyBufferLength++] = sub as ReactiveEffect;
       }
 
-      if (flags & ReactiveFlags.Mutable) {
+      if (flags & NodeFlags.Mutable) {
         const subSubs = sub.subs;
         if (subSubs !== undefined) {
           link = subSubs;
@@ -258,11 +222,10 @@ export function propagate(link: Link): void {
 }
 
 export function startTracking(sub: ReactiveNode): ReactiveNode | undefined {
-  ++globalVersion;
   sub.depsTail = undefined;
   sub.flags =
-    (sub.flags & ~(ReactiveFlags.Recursed | ReactiveFlags.Dirty | ReactiveFlags.Pending)) |
-    ReactiveFlags.RecursedCheck;
+    (sub.flags & ~(NodeFlags.Recursed | NodeFlags.Dirty | NodeFlags.Pending)) |
+    NodeFlags.RecursedCheck;
   return setActiveSub(sub);
 }
 
@@ -277,17 +240,33 @@ export function endTracking(sub: ReactiveNode, prevSub: ReactiveNode | undefined
   while (toRemove !== undefined) {
     toRemove = unlink(toRemove, sub);
   }
-  sub.flags &= ~ReactiveFlags.RecursedCheck;
+  sub.flags &= ~NodeFlags.RecursedCheck;
 }
 
 export function flush(): void {
-  while (notifyIndex < notifyBufferLength) {
-    const effect = notifyBuffer[notifyIndex]!;
-    notifyBuffer[notifyIndex++] = undefined;
-    effect.notify();
+  if (flushing) return;
+  flushing = true;
+  let failed = false;
+  let firstError: unknown;
+  try {
+    while (notifyIndex < notifyBufferLength) {
+      const effect = notifyBuffer[notifyIndex]!;
+      notifyBuffer[notifyIndex++] = undefined;
+      try {
+        effect.notify();
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+      }
+    }
+  } finally {
+    notifyIndex = 0;
+    notifyBufferLength = 0;
+    flushing = false;
   }
-  notifyIndex = 0;
-  notifyBufferLength = 0;
+  if (failed) throw firstError;
 }
 
 export function batch<T>(fn: () => T): T {
@@ -299,10 +278,12 @@ export function batch<T>(fn: () => T): T {
   }
 }
 
-const resolvedPromise = Promise.resolve();
+let resolvedPromise: Promise<void> | undefined;
 
+/** Schedules `fn` (or returns a Promise resolving) on the next microtask. */
 export function nextTick<T = void>(fn?: () => T): Promise<T> {
-  return fn ? resolvedPromise.then(fn) : (resolvedPromise as Promise<any>);
+  const p = (resolvedPromise ??= Promise.resolve());
+  return fn ? p.then(fn) : (p as Promise<any>);
 }
 
 export function checkDirty(link: Link, sub: ReactiveNode): boolean {
@@ -313,25 +294,22 @@ export function checkDirty(link: Link, sub: ReactiveNode): boolean {
   top: do {
     const dep = link.dep;
     const depFlags = dep.flags;
-
     let dirty = false;
 
-    if (sub.flags & ReactiveFlags.Dirty) {
+    if (sub.flags & NodeFlags.Dirty) {
       dirty = true;
     } else if (
-      (depFlags & (ReactiveFlags.Mutable | ReactiveFlags.Dirty)) ===
-      (ReactiveFlags.Mutable | ReactiveFlags.Dirty)
+      (depFlags & (NodeFlags.Mutable | NodeFlags.Dirty)) ===
+      (NodeFlags.Mutable | NodeFlags.Dirty)
     ) {
       const subs = dep.subs!;
-      if ((dep as Computed)?.update()) {
-        if (subs.nextSub !== undefined) {
-          shallowPropagate(subs);
-        }
+      if ((dep as UpdatableNode).update()) {
+        if (subs.nextSub !== undefined) shallowPropagate(subs);
         dirty = true;
       }
     } else if (
-      (depFlags & (ReactiveFlags.Mutable | ReactiveFlags.Pending)) ===
-      (ReactiveFlags.Mutable | ReactiveFlags.Pending)
+      (depFlags & (NodeFlags.Mutable | NodeFlags.Pending)) ===
+      (NodeFlags.Mutable | NodeFlags.Pending)
     ) {
       stack = { value: link, prev: stack };
       link = dep.deps!;
@@ -351,15 +329,13 @@ export function checkDirty(link: Link, sub: ReactiveNode): boolean {
       stack = stack!.prev;
       if (dirty) {
         const subs = sub.subs!;
-        if ((sub as Computed).update()) {
-          if (subs.nextSub !== undefined) {
-            shallowPropagate(subs);
-          }
+        if ((sub as UpdatableNode).update()) {
+          if (subs.nextSub !== undefined) shallowPropagate(subs);
           sub = link.sub;
           continue;
         }
       } else {
-        sub.flags &= ~ReactiveFlags.Pending;
+        sub.flags &= ~NodeFlags.Pending;
       }
       sub = link.sub;
       if (link.nextDep !== undefined) {
@@ -369,7 +345,7 @@ export function checkDirty(link: Link, sub: ReactiveNode): boolean {
       dirty = false;
     }
 
-    return dirty && !!sub.flags;
+    return dirty && Boolean(sub.flags);
     // eslint-disable-next-line no-constant-condition
   } while (true);
 }
@@ -379,20 +355,18 @@ export function shallowPropagate(link: Link): void {
     const sub = link.sub;
     const nextSub = link.nextSub;
     const subFlags = sub.flags;
-    if ((subFlags & (ReactiveFlags.Pending | ReactiveFlags.Dirty)) === ReactiveFlags.Pending) {
-      sub.flags = subFlags | ReactiveFlags.Dirty;
+    if ((subFlags & (NodeFlags.Pending | NodeFlags.Dirty)) === NodeFlags.Pending) {
+      sub.flags = subFlags | NodeFlags.Dirty;
     }
     link = nextSub!;
   } while (link !== undefined);
 }
 
 function isValidLink(checkLink: Link, sub: ReactiveNode): boolean {
-  let link = sub.depsTail;
-  while (link !== undefined) {
-    if (link === checkLink) {
-      return true;
-    }
-    link = link.prevDep;
+  let current = sub.depsTail;
+  while (current !== undefined) {
+    if (current === checkLink) return true;
+    current = current.prevDep;
   }
   return false;
 }

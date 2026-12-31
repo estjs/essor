@@ -3,8 +3,7 @@
  * Shared between template (client) and server packages
  */
 
-import { kebabCase, startsWith } from './string';
-import { isArray, isNumber, isObject, isString } from './is';
+import { isArray, isNumber, isObject, isString } from './base';
 
 /**
  * Normalized style object type
@@ -21,36 +20,90 @@ export type StyleValue = string | NormalizedStyle | StyleValue[] | null | undefi
  */
 export type ClassValue = string | Record<string, boolean> | ClassValue[] | null | undefined;
 
-// Style parsing related regular expressions
-/** Semicolon separator regex, excludes semicolons within parentheses */
-const STYLE_SEPARATOR_REGEX = /;(?![^(]*\))/g;
-/** Property value separator regex */
-const PROPERTY_VALUE_SEPARATOR_REGEX = /:([\s\S]+)/;
-/** Style comment regex */
-const STYLE_COMMENT_REGEX = /\/\*[\s\S]*?\*\//g;
-
 /**
- * Parse CSS style string into object format.
+ * Parse CSS declarations without splitting delimiters inside strings, comments,
+ * or parenthesized values.
  *
  * @param cssText - CSS style string.
- * @returns {NormalizedStyle} Normalized style object.
+ * @returns The parsed style properties.
  */
 export function parseStyleString(cssText: string): NormalizedStyle {
   const styleObject: NormalizedStyle = {};
-
-  cssText
-    .replaceAll(STYLE_COMMENT_REGEX, '')
-    .split(STYLE_SEPARATOR_REGEX)
-    .forEach((styleItem) => {
-      if (styleItem) {
-        const parts = styleItem.split(PROPERTY_VALUE_SEPARATOR_REGEX);
-        if (parts.length > 1) {
-          styleObject[parts[0].trim()] = parts[1].trim();
-        }
-      }
-    });
-
+  appendStyleString(cssText, styleObject);
   return styleObject;
+}
+
+function appendStyleString(cssText: string, styleObject: NormalizedStyle): void {
+  const len = cssText.length;
+  let start = 0;
+  let quote = '';
+  let escaped = false;
+  let inComment = false;
+  let parenthesisDepth = 0;
+
+  const flush = (end: number) => {
+    if (end <= start) return;
+    // Strip inline comments only when a comment token appeared inside the declaration.
+    const raw = cssText.slice(start, end);
+    const cleaned = raw.includes('/*') ? raw.replaceAll(/\/\*[\s\S]*?\*\//g, '') : raw;
+    const separator = cleaned.indexOf(':');
+    if (separator > 0 && separator < cleaned.length - 1) {
+      const property = cleaned.slice(0, separator).trim();
+      if (property) {
+        styleObject[property] = cleaned.slice(separator + 1).trim();
+      }
+    }
+  };
+
+  for (let index = 0; index < len; index++) {
+    const char = cssText.charCodeAt(index);
+
+    if (inComment) {
+      if (char === 42 /* * */ && cssText.charCodeAt(index + 1) === 47 /* / */) {
+        inComment = false;
+        index++;
+      }
+      continue;
+    }
+
+    if (quote) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === 92 /* \ */) {
+        escaped = true;
+      } else if (cssText[index] === quote) {
+        quote = '';
+      }
+      continue;
+    }
+
+    if (char === 47 /* / */ && cssText.charCodeAt(index + 1) === 42 /* * */) {
+      inComment = true;
+      index++;
+      continue;
+    }
+
+    if (char === 34 /* " */ || char === 39 /* ' */) {
+      quote = cssText[index];
+      continue;
+    }
+
+    if (char === 92 /* \ */) {
+      if (index + 1 < len) index++;
+      continue;
+    }
+
+    if (char === 40 /* ( */) {
+      parenthesisDepth++;
+    } else if (char === 41 /* ) */ && parenthesisDepth > 0) {
+      parenthesisDepth--;
+    } else if (char === 59 /* ; */ && parenthesisDepth === 0) {
+      flush(index);
+      start = index + 1;
+    }
+  }
+
+  flush(len);
 }
 
 /**
@@ -60,64 +113,55 @@ export function parseStyleString(cssText: string): NormalizedStyle {
  * @returns {NormalizedStyle | string | undefined} Normalized style object or string.
  */
 export function normalizeStyle(styleValue: unknown): NormalizedStyle | string | undefined {
-  // Handle array format styles
-  if (isArray(styleValue)) {
-    const normalizedStyleObject: NormalizedStyle = {};
-
-    for (const styleItem of styleValue) {
-      const normalizedItem = isString(styleItem)
-        ? parseStyleString(styleItem)
-        : (normalizeStyle(styleItem) as NormalizedStyle);
-
-      if (normalizedItem) {
-        for (const key in normalizedItem) {
-          normalizedStyleObject[key] = normalizedItem[key];
-        }
-      }
-    }
-
-    return normalizedStyleObject;
-  }
-
-  // Handle string format styles
   if (isString(styleValue)) {
     return styleValue;
   }
 
-  // Handle object format styles. Nested objects/arrays are treated as nested
-  // style collections and flattened before styleToString sees them.
-  if (isObject(styleValue)) {
-    const normalizedStyleObject: NormalizedStyle = {};
+  if (!isArray(styleValue) && !isObject(styleValue)) return undefined;
 
-    for (const key in styleValue) {
-      const value = styleValue[key];
-      if (isString(value) || isNumber(value)) {
-        normalizedStyleObject[key] = value;
-        continue;
-      }
+  // Collections are flattened into one result so nested values do not create
+  // temporary normalized objects that are immediately copied and discarded.
+  const normalizedStyleObject: NormalizedStyle = {};
+  appendStyleValue(styleValue, normalizedStyleObject);
+  return normalizedStyleObject;
+}
 
-      const normalizedValue = normalizeStyle(value);
-      if (!normalizedValue) continue;
-
-      const nestedStyle = isString(normalizedValue)
-        ? parseStyleString(normalizedValue)
-        : normalizedValue;
-      for (const nestedKey in nestedStyle) {
-        normalizedStyleObject[nestedKey] = nestedStyle[nestedKey];
-      }
-    }
-
-    return normalizedStyleObject;
+function appendStyleValue(value: unknown, target: NormalizedStyle): void {
+  if (isString(value)) {
+    appendStyleString(value, target);
+    return;
   }
 
-  return undefined;
+  if (isArray(value)) {
+    for (const item of value) appendStyleValue(item, target);
+    return;
+  }
+
+  if (!isObject(value)) return;
+
+  for (const key in value) {
+    const item = value[key];
+    if (isString(item) || isNumber(item)) {
+      target[key] = item;
+    } else {
+      appendStyleValue(item, target);
+    }
+  }
 }
 
 /**
- * Convert style object to CSS string.
- *
- * @param styleValue - Style object or string.
- * @returns {string} Formatted CSS string.
+ * Formats a JS style key as a CSS property name. Preserves `--*` custom
+ * properties and prefixes uppercase letters (including vendor prefixes like
+ * `WebkitTransform` -> `-webkit-transform`).
+ */
+export function formatCssPropName(propName: string): string {
+  return propName.startsWith('--')
+    ? propName
+    : propName.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+}
+
+/**
+ * Convert style object to CSS string without trailing semicolon.
  */
 export function styleToString(styleValue: NormalizedStyle | string | undefined): string {
   if (!styleValue) {
@@ -133,9 +177,8 @@ export function styleToString(styleValue: NormalizedStyle | string | undefined):
     const propValue = styleValue[propName];
 
     if (isString(propValue) || isNumber(propValue)) {
-      // Keep CSS variables as is, convert other properties to kebab-case
-      const normalizedPropName = startsWith(propName, '--') ? propName : kebabCase(propName);
-      cssText += `${normalizedPropName}:${propValue};`;
+      const decl = `${formatCssPropName(propName)}:${propValue}`;
+      cssText = cssText ? `${cssText};${decl}` : decl;
     }
   }
 
@@ -144,34 +187,28 @@ export function styleToString(styleValue: NormalizedStyle | string | undefined):
 
 /**
  * Normalize class value to a unified string format.
- *
- * @param classValue - Original class value (string, array, or object).
- * @returns {string} Normalized class name string.
+ * Ignores nullish and boolean values (so `[cond && 'active']` never emits `'false'`).
  */
 export function normalizeClassName(classValue: unknown): string {
-  if (classValue == null) {
-    return '';
-  }
+  if (classValue == null || typeof classValue === 'boolean') return '';
+  if (isString(classValue)) return classValue.trim();
+  if (isNumber(classValue)) return String(classValue);
 
-  if (isString(classValue)) {
-    return classValue.trim();
-  }
-
-  // Handle arrays
+  let result = '';
   if (isArray(classValue)) {
-    return classValue.map(normalizeClassName).filter(Boolean).join(' ');
-  }
-
-  // Handle objects (conditional classes)
-  if (isObject(classValue)) {
-    let result = '';
-    for (const key in classValue) {
-      if (classValue[key]) {
-        result = result ? `${result} ${key}` : key;
-      }
+    for (const item of classValue) {
+      const normalized = normalizeClassName(item);
+      if (normalized) result = result ? `${result} ${normalized}` : normalized;
     }
     return result;
   }
 
-  return String(classValue).trim();
+  if (isObject(classValue)) {
+    for (const key in classValue) {
+      if (classValue[key] && key) result = result ? `${result} ${key}` : key;
+    }
+    return result;
+  }
+
+  return '';
 }

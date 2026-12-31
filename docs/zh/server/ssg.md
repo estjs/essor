@@ -11,7 +11,7 @@
 在 SSG/SSR 模式下，Essor 提供了 `createSSRComponent` 将组件子树渲染为 HTML 字符串。
 
 ```typescript
-import { createSSRComponent } from '@estjs/server';
+import { createSSRComponent } from 'essor/server';
 
 function Header() {
   return <header>My Site Header</header>;

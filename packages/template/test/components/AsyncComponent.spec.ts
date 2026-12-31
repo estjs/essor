@@ -4,12 +4,8 @@ import { isString } from '@estjs/shared';
 import { defineAsyncComponent, isAsyncComponent } from '../../src/components/AsyncComponent';
 import { Suspense } from '../../src/components/Suspense';
 import { createComponent } from '../../src/component';
-import { onDestroy } from '../../src/lifecycle';
+import { onDestroy } from '../../src/scope';
 import { mount, unmount } from '../test-utils';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 /** Create a loader that resolves to a simple ComponentFn after `ms` ms. */
 function makeLoader(content: string | (() => Node), ms = 0): () => Promise<() => Node> {
@@ -34,10 +30,6 @@ function makeFailingLoader(ms = 0, msg = 'Load failed'): () => Promise<never> {
       setTimeout(() => reject(new Error(msg)), ms);
     });
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe('defineAsyncComponent', () => {
   let container: HTMLElement;
@@ -616,7 +608,7 @@ describe('defineAsyncComponent', () => {
       const app = () =>
         Suspense({
           fallback,
-          children: createComponent(Async) as any,
+          children: () => createComponent(Async) as any,
         });
 
       mount(app, container);

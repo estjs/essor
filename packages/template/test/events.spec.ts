@@ -223,5 +223,39 @@ describe('event delegation', () => {
       // node (or null→document fallback) instead of the true currentTarget.
       expect(seen).toBe(document);
     });
+
+    it('passes falsy delegated event data (0 / empty string) to handlers', () => {
+      delegateEvents(['click']);
+      const button = document.createElement('button');
+      const calls: Array<[unknown, Event]> = [];
+      (button as any)._$click = (data: unknown, event: Event) => {
+        calls.push([data, event]);
+      };
+      (button as any)._$clickData = 0;
+      document.body.appendChild(button);
+
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(calls).toHaveLength(1);
+      expect(calls[0][0]).toBe(0);
+    });
+
+    it('dispatches delegated events through Shadow DOM composedPath', () => {
+      delegateEvents(['click']);
+      const host = document.createElement('div');
+      const shadow = host.attachShadow({ mode: 'open' });
+      const button = document.createElement('button');
+      const handler = vi.fn();
+      (button as any)._$click = handler;
+      shadow.appendChild(button);
+      document.body.appendChild(host);
+
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores null document inputs in delegateEvents and clearDelegatedEvents', () => {
+      expect(() => delegateEvents(['click'], null as any)).not.toThrow();
+      expect(() => clearDelegatedEvents(null as any)).not.toThrow();
+    });
   });
 });

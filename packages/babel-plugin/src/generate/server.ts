@@ -2,22 +2,19 @@
  * Server (SSR) code generation.
  *
  * Every native element tree is serialized into one string-template array and
- * rendered with `ssr(template, hydrationKey, ...values)`. Dynamic children are
- * bracketed by `<!--$-->…<!--/-->` so hydration can claim the same ranges.
+ * rendered with `ssr(template, ...values)`. Mixed/multi-child dynamic slots
+ * are bracketed by Solid 1 `<!--$-->…<!--/-->` markers; sole dynamic children
+ * omit markers entirely.
  */
 import * as t from '@babel/types';
-import {
-  HYDRATION_ANCHOR_ATTR,
-  HYDRATION_RANGE_START_PREFIX,
-  isSelfClosingTag,
-} from '@estjs/shared';
-import { unwrapBindTuple } from '../shared/bind';
-import { escapeWholeText, isWholeTextTag, serializeStaticWholeText } from '../shared/text';
-import { parseJSX } from '../parse';
+import { SLOT_CLOSE, SLOT_OPEN, isSelfClosingTag } from '@estjs/shared';
+import { unwrapBindTuple } from '../bind';
+import { escapeWholeText, isWholeTextTag, serializeStaticWholeText } from '../text';
 import {
   TEXT_ONLY_TAGS,
+  buildComponentProps,
   componentReference,
-  propKey,
+  hasDynamicBoundary,
   serializeStaticAttrs,
   winningAttr,
 } from './shared';
@@ -28,7 +25,6 @@ import type {
   IRElement,
   IRNode,
   IRSpread,
-  IRStaticProp,
 } from '../types';
 
 const RAW_TEXT_TAGS = new Set(['script', 'style']);
@@ -50,6 +46,11 @@ interface RenderState {
   captured: Array<{ id: t.Identifier; value: t.Expression }>;
   /** Index of the dynamic slot anchored to the next element sibling. */
   pendingAnchorIndex?: number;
+  /** Compile-time hydration key identifier (bypasses runtime injectHydrationKeys). */
+  hkId: t.Identifier | null;
+  hkRefs: number;
+  /** True when inside an ordinary `<select>` without `bind:value` or spread. */
+  inUnboundSelect: boolean;
 }
 
 export function generateServer(ir: IRNode, ctx: CompileContext): t.Expression {
@@ -75,35 +76,44 @@ function generateServerElement(
   staticIndex?: number,
   options: { selectValue?: t.Identifier | t.Expression | null } = {},
 ): t.Expression {
+  const hkId = withHydrationKey ? ctx.uids.generate('hk$') : null;
   const state: RenderState = {
     ctx,
     buffer: { parts: [], values: [], current: '' },
     selectValue: options.selectValue ?? null,
     captured: [],
     pendingAnchorIndex: staticIndex,
+    hkId,
+    hkRefs: 0,
+    inUnboundSelect: false,
   };
-  appendElement(ir, state);
+  appendElement(ir, state, withHydrationKey);
   state.buffer.parts.push(state.buffer.current);
 
   const templateId = t.identifier(ctx.templates.add(state.buffer.parts));
   const ssr = ctx.imports.get('ssr');
-  const hydrationKey = withHydrationKey
-    ? t.callExpression(ctx.imports.get('getHydrationKey'), [])
-    : t.stringLiteral('');
 
-  if (state.captured.length === 0) {
-    return t.callExpression(ssr, [templateId, hydrationKey, ...state.buffer.values]);
+  if (!hkId && state.captured.length === 0) {
+    return t.callExpression(ssr, [templateId, ...state.buffer.values]);
   }
 
-  // Values read more than once (select binding) are evaluated exactly once,
-  // after the hydration key, preserving evaluation order.
-  const keyId = ctx.uids.generate('hydrationKey');
+  const getKeyCall = () => t.callExpression(ctx.imports.get('getHydrationKey'), []);
+  if (state.captured.length === 0 && hkId && state.hkRefs === 1) {
+    const values = state.buffer.values.map((v) =>
+      t.isIdentifier(v) && v.name === hkId.name ? getKeyCall() : v,
+    );
+    return t.callExpression(ssr, [templateId, ...values]);
+  }
+
+  const params = hkId
+    ? [hkId, ...state.captured.map((c) => c.id)]
+    : state.captured.map((c) => c.id);
+  const args = hkId
+    ? [getKeyCall(), ...state.captured.map((c) => c.value)]
+    : state.captured.map((c) => c.value);
   return t.callExpression(
-    t.arrowFunctionExpression(
-      [keyId, ...state.captured.map((c) => c.id)],
-      t.callExpression(ssr, [templateId, t.cloneNode(keyId), ...state.buffer.values]),
-    ),
-    [hydrationKey, ...state.captured.map((c) => c.value)],
+    t.arrowFunctionExpression(params, t.callExpression(ssr, [templateId, ...state.buffer.values])),
+    args,
   );
 }
 
@@ -113,7 +123,12 @@ function pushValue(buffer: Buffer, value: t.Expression): void {
   buffer.values.push(value);
 }
 
-function appendElement(node: IRElement, state: RenderState): void {
+function pushHkRef(state: RenderState): void {
+  state.hkRefs++;
+  pushValue(state.buffer, t.cloneNode(state.hkId!));
+}
+
+function appendElement(node: IRElement, state: RenderState, injectRootHk = false): void {
   const { ctx, buffer } = state;
   const selectBind =
     node.tag === 'select' ? node.props.binds.find((b) => b.name === 'value') : undefined;
@@ -121,6 +136,15 @@ function appendElement(node: IRElement, state: RenderState): void {
     node.tag === 'textarea' ? node.props.binds.find((b) => b.name === 'value') : undefined;
   const boundNames = new Set(node.props.binds.map((b) => b.name));
   const inSelectedOption = node.tag === 'option' && state.selectValue !== null;
+  const hasExplicitSelected =
+    node.props.static.some((prop) => prop.name === 'selected') ||
+    node.props.dynamic.some((prop) => prop.name === 'selected');
+  const ambientSelectedOption =
+    node.tag === 'option' &&
+    state.selectValue === null &&
+    !state.inUnboundSelect &&
+    !hasExplicitSelected &&
+    node.props.spreads.length === 0;
 
   // Cache unwrapped bind tuples to avoid redundant calls
   const selectBindTuple = selectBind ? unwrapBindTuple(selectBind.value, 'value') : null;
@@ -144,7 +168,7 @@ function appendElement(node: IRElement, state: RenderState): void {
       if (prop.isOverridden) continue;
       if (prop.name === 'textContent') continue;
       if (node.tag === 'textarea' && prop.name === 'value') continue;
-      if (inSelectedOption && prop.name === 'selected') continue;
+      if ((inSelectedOption || ambientSelectedOption) && prop.name === 'selected') continue;
       if (boundNames.has(prop.name) && (prop.name === 'value' || prop.name === 'checked')) continue;
 
       if (prop.name === 'class' || prop.name === 'className') {
@@ -165,13 +189,15 @@ function appendElement(node: IRElement, state: RenderState): void {
     }
   }
 
-  if (inSelectedOption) {
+  if (inSelectedOption || ambientSelectedOption) {
     const optionValue = optionValueExpression(node);
     if (optionValue) {
       pushValue(
         buffer,
         t.callExpression(ctx.imports.get('ssrSelected'), [
-          t.cloneNode(state.selectValue!),
+          inSelectedOption
+            ? t.cloneNode(state.selectValue!)
+            : t.callExpression(ctx.imports.get('getSSRSelectValue'), []),
           optionValue,
         ]),
       );
@@ -180,14 +206,15 @@ function appendElement(node: IRElement, state: RenderState): void {
 
   buffer.current += serializeStaticAttrs(node.props.static, (name) => {
     if (name === 'textContent') return true;
-    if (inSelectedOption && name === 'selected') return true;
+    if ((inSelectedOption || ambientSelectedOption) && name === 'selected') return true;
     // A bind owns the rendered value/checked state.
     return boundNames.has(name) && (name === 'value' || name === 'checked');
   });
 
-  if (state.pendingAnchorIndex !== undefined) {
-    buffer.current += ` data-hk-idx="${state.pendingAnchorIndex}"`;
-    state.pendingAnchorIndex = undefined;
+  if (injectRootHk && state.hkId) {
+    buffer.current += ' data-hk="';
+    pushHkRef(state);
+    buffer.current = '"';
   }
 
   const textContent = node.props.dynamic.find((p) => p.name === 'textContent' && !p.isOverridden);
@@ -199,11 +226,8 @@ function appendElement(node: IRElement, state: RenderState): void {
 
   if (TEXT_ONLY_TAGS.has(node.tag) && node.children.some((c) => c.type === 'expression')) {
     const values = node.children.map((child) => {
-      if (child.type === 'text') {
-        return t.stringLiteral(child.value);
-      } else if (child.type === 'expression') {
-        return t.cloneNode(child.node, true);
-      }
+      if (child.type === 'text') return t.stringLiteral(child.value);
+      if (child.type === 'expression') return t.cloneNode(child.node, true);
       return t.stringLiteral('');
     });
     pushValue(
@@ -231,14 +255,19 @@ function appendElement(node: IRElement, state: RenderState): void {
     );
   } else if (selectBind) {
     const id = ctx.uids.generate('bindValue');
-    state.captured.push({
-      id,
-      value: t.cloneNode(selectBindTuple!.value, true),
-    });
+    state.captured.push({ id, value: t.cloneNode(selectBindTuple!.value, true) });
     const outer = state.selectValue;
+    const outerUnbound = state.inUnboundSelect;
     state.selectValue = id;
+    state.inUnboundSelect = false;
     appendChildren(node, state);
     state.selectValue = outer;
+    state.inUnboundSelect = outerUnbound;
+  } else if (node.tag === 'select' && node.props.spreads.length === 0) {
+    const outerUnbound = state.inUnboundSelect;
+    state.inUnboundSelect = true;
+    appendChildren(node, state);
+    state.inUnboundSelect = outerUnbound;
   } else {
     appendChildren(node, state);
   }
@@ -246,45 +275,17 @@ function appendElement(node: IRElement, state: RenderState): void {
   buffer.current += `</${node.tag}>`;
 }
 
-function hydrationRangeStart(kind: 'comment' | 'element' | 'tail', slotIndex: number): string {
-  const boundaryCode = kind === 'comment' ? 'c' : kind === 'element' ? 'e' : 't';
-  return `<!--${HYDRATION_RANGE_START_PREFIX}:${boundaryCode}:${slotIndex}-->`;
-}
-
-function hasDynamicBoundary(children: IRNode[], index: number): boolean {
-  const prev = children[index - 1];
-  const next = children[index + 1];
-  const isText = (n: IRNode | undefined) => n?.type === 'text';
-  const isDynamic = (n: IRNode | undefined) =>
-    n?.type === 'expression' || (n?.type === 'element' && n.isComponent);
-  return isText(prev) || isText(next) || isDynamic(prev) || isDynamic(next);
-}
-
-function getDynamicAnchorKind(
-  children: IRNode[],
-  index: number,
-  mode: 'client' | 'hydrate' | 'server',
-): 'comment' | 'element' | 'tail' {
-  if (!hasDynamicBoundary(children, index)) {
-    const next = children[index + 1];
-    if (
-      (mode === 'hydrate' || mode === 'server') &&
-      next?.type === 'element' &&
-      !next.isComponent
-    ) {
-      return 'element';
-    }
-    if (!next) {
-      return 'tail';
-    }
-  }
-  return 'comment';
+function withSelectValue(state: RenderState, expression: t.Expression): t.Expression {
+  if (state.selectValue === null) return expression;
+  return t.callExpression(state.ctx.imports.get('withSSRSelectValue'), [
+    t.cloneNode(state.selectValue, true),
+    t.arrowFunctionExpression([], expression),
+  ]);
 }
 
 function appendChildren(node: IRElement, state: RenderState): void {
   const { ctx, buffer } = state;
   const raw = RAW_TEXT_TAGS.has(node.tag);
-  let markerIndex = 0;
 
   for (let i = 0; i < node.children.length; i++) {
     const child = node.children[i];
@@ -295,40 +296,26 @@ function appendChildren(node: IRElement, state: RenderState): void {
           ? child.value
           : escapeWholeText(child.value);
     } else if (child.type === 'expression') {
-      const anchorKind = getDynamicAnchorKind(node.children, i, 'server');
-      const slotIndex = markerIndex++;
-      buffer.current += hydrationRangeStart(anchorKind, slotIndex);
-      if (anchorKind === 'element') {
-        state.pendingAnchorIndex = slotIndex;
-      }
-      pushValue(buffer, serverExpression(child.node, ctx));
-      buffer.current = anchorKind === 'comment' ? `<!--${slotIndex}-->` : '';
+      const marked = hasDynamicBoundary(node.children, i);
+      if (marked) buffer.current += SLOT_OPEN;
+      const expression = serverExpression(child.node, ctx);
+      pushValue(buffer, withSelectValue(state, expression));
+      if (marked) buffer.current = SLOT_CLOSE;
     } else if (child.type === 'element') {
       if (child.isComponent) {
-        const anchorKind = getDynamicAnchorKind(node.children, i, 'server');
-        const slotIndex = markerIndex++;
-        buffer.current += hydrationRangeStart(anchorKind, slotIndex);
-        if (anchorKind === 'element') {
-          state.pendingAnchorIndex = slotIndex;
-        }
-        pushValue(buffer, generateServerComponent(child, ctx));
-        buffer.current = anchorKind === 'comment' ? `<!--${slotIndex}-->` : '';
+        const marked = hasDynamicBoundary(node.children, i);
+        if (marked) buffer.current += SLOT_OPEN;
+        pushValue(buffer, withSelectValue(state, generateServerComponent(child, ctx)));
+        if (marked) buffer.current = SLOT_CLOSE;
       } else {
-        const anchorIndex = state.pendingAnchorIndex;
-        state.pendingAnchorIndex = undefined;
-        const staticHTML =
-          state.selectValue !== null && child.tag === 'option'
-            ? null
-            : buildStaticServerHTML(child, anchorIndex);
+        const staticHTML = buildStaticServerHTML(
+          child,
+          state.selectValue !== null || !state.inUnboundSelect,
+        );
         if (staticHTML !== null) {
           buffer.current += staticHTML;
         } else {
-          pushValue(
-            buffer,
-            generateServerElement(child, ctx, false, anchorIndex, {
-              selectValue: state.selectValue,
-            }),
-          );
+          appendElement(child, state);
         }
       }
     } else if (child.type === 'fragment') {
@@ -337,31 +324,20 @@ function appendChildren(node: IRElement, state: RenderState): void {
   }
 }
 
-function buildStaticServerHTML(node: IRElement, staticIndex?: number): string | null {
+function buildStaticServerHTML(node: IRElement, hasSelectBinding: boolean): string | null {
   const { props, children } = node;
 
   if (
     props.binds.length > 0 ||
     props.dynamic.length > 0 ||
     props.spreads.length > 0 ||
-    node.isComponent
+    node.isComponent ||
+    (hasSelectBinding && node.tag === 'option')
   ) {
     return null;
   }
 
-  const staticAttrs: IRStaticProp[] =
-    staticIndex === undefined
-      ? props.static
-      : [
-          ...props.static,
-          {
-            name: HYDRATION_ANCHOR_ATTR,
-            value: t.stringLiteral(String(staticIndex)),
-            order: 9999,
-          },
-        ];
-
-  const attrs = serializeStaticAttrs(staticAttrs);
+  const attrs = serializeStaticAttrs(props.static);
   if (isSelfClosingTag(node.tag)) {
     return `<${node.tag}${attrs} />`;
   }
@@ -377,8 +353,7 @@ function buildStaticServerHTML(node: IRElement, staticIndex?: number): string | 
     if (child.type === 'text') {
       html += escapeWholeText(child.value);
     } else if (child.type === 'element') {
-      if (child.isComponent || child.props.binds.length > 0) return null;
-      const nested = buildStaticServerHTML(child);
+      const nested = buildStaticServerHTML(child, hasSelectBinding);
       if (nested === null) return null;
       html += nested;
     } else {
@@ -389,65 +364,33 @@ function buildStaticServerHTML(node: IRElement, staticIndex?: number): string | 
   return html;
 }
 
-function compileForCallback(callback: t.Expression, ctx: CompileContext): t.Expression {
-  if (t.isArrowFunctionExpression(callback) || t.isFunctionExpression(callback)) {
-    const body = callback.body;
-    if (t.isJSXElement(body) || t.isJSXFragment(body)) {
-      const innerIR = parseJSX(body, ctx, false);
-      const inlined = generateServer(innerIR, ctx);
-      return t.isArrowFunctionExpression(callback)
-        ? t.arrowFunctionExpression(callback.params, inlined)
-        : t.functionExpression(
-            callback.id,
-            callback.params,
-            t.blockStatement([t.returnStatement(inlined)]),
-            callback.generator,
-            callback.async,
-          );
-    } else if (t.isBlockStatement(body)) {
-      const prelude: t.Statement[] = [];
-      let returnJSX: t.JSXElement | t.JSXFragment | null = null;
-      for (const stmt of body.body) {
-        if (
-          t.isReturnStatement(stmt) &&
-          stmt.argument &&
-          (t.isJSXElement(stmt.argument) || t.isJSXFragment(stmt.argument))
-        ) {
-          returnJSX = stmt.argument as t.JSXElement | t.JSXFragment;
-          break;
-        } else {
-          prelude.push(stmt);
-        }
-      }
-      if (returnJSX) {
-        const innerIR = parseJSX(returnJSX, ctx, false);
-        const inlined = generateServer(innerIR, ctx);
-        const blockBody = t.blockStatement([...prelude, t.returnStatement(inlined)]);
-        return t.isArrowFunctionExpression(callback)
-          ? t.arrowFunctionExpression(callback.params, blockBody)
-          : t.functionExpression(
-              callback.id,
-              callback.params,
-              blockBody,
-              callback.generator,
-              callback.async,
-            );
-      }
-    }
-  }
-  return callback;
-}
-
 /**
  * Dynamic child values are escaped by `escape()` at runtime. `cond && <jsx/>`
  * is left as is: its right side is already a compiled SSR node and a falsy
  * left side renders nothing through the slot anyway.
  */
+function isSSRNodeOrEmptyBranch(node: t.Expression): boolean {
+  return (
+    t.isJSXElement(node) ||
+    t.isJSXFragment(node) ||
+    t.isNullLiteral(node) ||
+    t.isBooleanLiteral(node, { value: false }) ||
+    t.isIdentifier(node, { name: 'undefined' })
+  );
+}
+
 function serverExpression(expr: t.Expression, ctx: CompileContext): t.Expression {
   if (
     t.isLogicalExpression(expr) &&
     expr.operator === '&&' &&
     (t.isJSXElement(expr.right) || t.isJSXFragment(expr.right))
+  ) {
+    return expr;
+  }
+  if (
+    t.isConditionalExpression(expr) &&
+    isSSRNodeOrEmptyBranch(expr.consequent) &&
+    isSSRNodeOrEmptyBranch(expr.alternate)
   ) {
     return expr;
   }
@@ -490,88 +433,25 @@ function optionValueExpression(node: IRElement): t.Expression | null {
   return null;
 }
 
-function componentChildren(ir: IRElement, ctx: CompileContext): t.Expression | null {
-  if (ir.children.length === 0) return null;
-  const isFor = ir.importName === 'For' || ir.tag === 'For';
+const LIST_CHILD_BUILTINS = new Set(['For', 'Index', 'TransitionGroup']);
 
-  if (isFor) {
-    const values = ir.children.map((child) => {
-      if (child.type === 'expression') {
-        return compileForCallback(child.node, ctx);
-      }
-      return generateServer(child, ctx);
-    });
-    return values.length === 1 ? values[0] : t.arrayExpression(values);
-  }
-
-  const rendered = ir.children.map((child) => {
+function generateServerComponent(ir: IRElement, ctx: CompileContext): t.Expression {
+  const isListBuiltin = ir.importName != null && LIST_CHILD_BUILTINS.has(ir.importName);
+  const renderedChildren = ir.children.map((child) => {
     const expr = generateServer(child, ctx);
-    if (child.type === 'element' || child.type === 'fragment') {
+    if (!isListBuiltin && (child.type === 'element' || child.type === 'fragment')) {
       return t.arrowFunctionExpression([], expr);
     }
     return expr;
   });
-  return t.arrayExpression(rendered);
-}
 
-function generateServerComponent(ir: IRElement, ctx: CompileContext): t.Expression {
-  const segments: t.Expression[] = [];
-  let current: (t.ObjectProperty | t.ObjectMethod)[] = [];
-
-  // For components need key extracted separately
-  const isFor = ir.importName === 'For' || ir.tag === 'For';
-  let keyProp: { spread: false; prop: IRStaticProp | IRDynamicProp } | undefined;
-
-  const items = [
-    ...ir.props.static.map((prop) => ({ spread: false as const, prop })),
-    ...ir.props.dynamic.map((prop) => ({ spread: false as const, prop })),
-    ...ir.props.spreads.map((prop) => ({ spread: true as const, prop })),
-  ].sort((a, b) => a.prop.order - b.prop.order);
-
-  for (const item of items) {
-    if (item.spread) {
-      if (current.length > 0) segments.push(t.objectExpression(current));
-      current = [];
-      segments.push(item.prop.value);
-    } else {
-      if (isFor && item.prop.name === 'key') {
-        keyProp = item;
-      } else if (isFor && item.prop.name === 'each') {
-        current.push(
-          t.objectMethod(
-            'get',
-            t.identifier('each'),
-            [],
-            t.blockStatement([t.returnStatement(item.prop.value)]),
-          ),
-        );
-      } else {
-        const key = isFor ? propKey(item.prop.name) : t.stringLiteral(item.prop.name);
-        current.push(t.objectProperty(key, item.prop.value));
-      }
-    }
-  }
-
-  const children = componentChildren(ir, ctx);
-  if (children) {
-    const childrenKey = isFor ? t.identifier('children') : t.stringLiteral('children');
-    current.push(t.objectProperty(childrenKey, children));
-  }
-
-  // Add key after children for For components
-  if (keyProp) {
-    current.push(t.objectProperty(t.identifier('key'), keyProp.prop.value));
-  }
-
-  if (current.length > 0 || segments.length === 0) segments.push(t.objectExpression(current));
-
-  const props =
-    segments.length === 1 && t.isObjectExpression(segments[0])
-      ? segments[0]
-      : t.callExpression(t.memberExpression(t.identifier('Object'), t.identifier('assign')), [
-          t.objectExpression([]),
-          ...segments,
-        ]);
+  const props = buildComponentProps(ir, {
+    dynamicPropsAsGetters: false,
+    forceStringLiteralKeys: !isListBuiltin,
+    renderedChildren,
+    childrenAsSingleFn: isListBuiltin,
+    ctx,
+  });
 
   const ssrComponent = ctx.imports.get('ssrComponent');
   const component = componentReference(ir, ctx);

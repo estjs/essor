@@ -13,7 +13,7 @@ Server-Side Rendering (SSR) is one of the core features of the Essor framework. 
 Essor provides `renderToString` to render components as HTML strings.
 
 ```typescript
-import { renderToString } from '@estjs/server';
+import { renderToString } from 'essor/server';
 
 function App({ title }) {
   return (

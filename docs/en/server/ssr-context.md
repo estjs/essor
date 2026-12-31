@@ -5,7 +5,7 @@
 ## createSSRContext / getSSRContext
 
 ```typescript
-import { createSSRContext, getSSRContext, renderToString } from '@estjs/server';
+import { createSSRContext, getSSRContext, renderToString } from 'essor/server';
 
 const ctx = createSSRContext();
 const html = renderToString(App, {}, ctx);
@@ -17,7 +17,7 @@ ctx.teleports; // { '#modal-root': '<div>modal content</div>', ... }
 `getSSRContext()` returns the context of the **current render** from anywhere inside the component tree (including after `await` in async components), or `null` outside a render / when no context was passed:
 
 ```typescript
-import { getSSRContext } from '@estjs/server';
+import { getSSRContext } from 'essor/server';
 
 function Head() {
   const ctx = getSSRContext();

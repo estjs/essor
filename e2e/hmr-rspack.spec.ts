@@ -2,17 +2,13 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
-import { expect, test } from './test-utils';
-import type { Page } from './test-utils';
+import { expect, test } from './fixtures';
+import type { Page } from './fixtures';
 
 const repoRoot = process.cwd();
 const hmrExampleRoot = path.join(repoRoot, 'examples/hmr');
 const hmrSourceRoot = path.join(hmrExampleRoot, 'src');
 const hmrTempRoot = path.join(hmrExampleRoot, 'temp-rspack');
-
-// ---------------------------------------------------------------------------
-// Patch helpers (mirrors hmr.spec.ts)
-// ---------------------------------------------------------------------------
 
 type DemoContentPatch = {
   version?: string;
@@ -77,10 +73,6 @@ async function patchDemoContent(demoContentPath: string, patch: DemoContentPatch
     return next;
   });
 }
-
-// ---------------------------------------------------------------------------
-// Fixture lifecycle
-// ---------------------------------------------------------------------------
 
 type RspackFixture = {
   url: string;
@@ -254,10 +246,6 @@ async function expectNoFullReload(page: Page, token: string) {
   await expectPageToken(page, token);
   await expect(page.locator('[data-test="example-root"]')).toHaveCount(1);
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 test.describe('hmr rspack — initial render', () => {
   test('renders the hot refresh workbench', async ({ page, assertNoConsoleErrors }, testInfo) => {

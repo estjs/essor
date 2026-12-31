@@ -109,11 +109,25 @@ describe('reconcile arrays', () => {
     expect(textContent(parent)).toEqual(['ch', 'ct', 'ah', 'at', 'b']);
   });
 
-  it('computes stable LIS indices for sparse arrays with zero placeholders', () => {
-    expect(getSequence(Int32Array.from([0, 2, 0, 3]))).toEqual([0, 1, 3]);
+  it('excludes zero placeholders when computing LIS indices', () => {
+    expect(getSequence(Int32Array.from([0, 2, 0, 3]))).toEqual([1, 3]);
   });
 
   it('computes LIS indices when a later value replaces the current tail', () => {
     expect(getSequence(Int32Array.from([2, 5, 3]))).toEqual([0, 2]);
+  });
+
+  it('inserts new middle nodes before the matching suffix and removes old middle nodes', () => {
+    const parent = document.createElement('div');
+    const a = createNode('a');
+    const b = createNode('b');
+    const c = createNode('c');
+    parent.append(a, c);
+
+    reconcileArrays(parent, [a, c], [a, b, c]);
+    expect(textContent(parent)).toEqual(['a', 'b', 'c']);
+
+    reconcileArrays(parent, [a, b, c], [a, c]);
+    expect(textContent(parent)).toEqual(['a', 'c']);
   });
 });

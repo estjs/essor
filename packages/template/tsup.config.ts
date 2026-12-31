@@ -1,32 +1,32 @@
 import process from 'node:process';
 import { defineConfig } from 'tsup';
 
-const env = process.env.NODE_ENV;
-const isDev = env !== 'production';
+const isDev = process.env.NODE_ENV !== 'production';
 
 export default defineConfig({
   entryPoints: {
     template: './src/index.ts',
-    internal: './src/internal.ts',
+    server: './src/server/index.ts',
   },
   outDir: 'dist',
-  format: ['cjs', 'esm'],
-  target: 'es2020',
+  format: ['esm'],
+  target: 'es2022',
   dts: true,
   shims: true,
   clean: true,
   treeshake: true,
-  cjsInterop: true,
+  splitting: true,
   sourcemap: isDev,
-  minify: !isDev,
+  // Preserve PURE annotations in library ESM output for consumer tree-shaking.
+  minify: false,
   tsconfig: './tsconfig.json',
-  external: ['csstype', '@estjs/shared', '@estjs/signals'],
+  external: ['@estjs/shared', '@estjs/signals', 'csstype'],
   define: {
     __DEV__: isDev ? 'true' : 'false',
   },
-  outExtension({ format }) {
+  outExtension() {
     return {
-      js: `${isDev ? '.dev' : ''}.${format === 'cjs' ? 'cjs' : 'js'}`,
+      js: `${isDev ? '.dev' : ''}.js`,
     };
   },
 });

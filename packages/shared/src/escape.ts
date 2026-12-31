@@ -1,28 +1,22 @@
 /**
- * Regular expression for matching HTML special characters
- * @type {RegExp}
+ * HTML and RCDATA escaping utilities for SSR and DOM operations.
+ * Fast-paths strings containing no escapable characters.
  */
+
 const escapeRE = /["&'<>]/;
 
-/**
- * Escapes HTML special characters in a string to their corresponding entity references.
- *
- * @param string - The string to escape.
- * @returns {string} The escaped string.
- */
+/** Escapes `&`, `"`, `'`, `<`, and `>` for safe HTML text and attribute output. */
 export function escapeHTML(string: unknown): string {
-  const str = `${string}`;
-  const match = escapeRE.exec(str);
-
-  if (!match) {
-    return str;
-  }
+  const str = typeof string === 'string' ? string : String(string);
+  if (str.length === 0) return '';
+  const first = str.search(escapeRE);
+  if (first === -1) return str;
 
   let html = '';
   let escaped: string;
   let index: number;
   let lastIndex = 0;
-  for (index = match.index; index < str.length; index++) {
+  for (index = first; index < str.length; index++) {
     switch (str.charCodeAt(index)) {
       case 34: // "
         escaped = '&quot;';
@@ -46,7 +40,6 @@ export function escapeHTML(string: unknown): string {
     if (lastIndex !== index) {
       html += str.slice(lastIndex, index);
     }
-
     lastIndex = index + 1;
     html += escaped;
   }
@@ -54,38 +47,13 @@ export function escapeHTML(string: unknown): string {
   return lastIndex !== index ? html + str.slice(lastIndex, index) : html;
 }
 
-/**
- * Regular expression for stripping HTML comment markers
- * Reference: https://www.w3.org/TR/html52/syntax.html#comments
- * @type {RegExp}
- */
-const commentStripRE = /^-?>|<!--|-->|--!>|<!-$/g;
+const rcdataRE = /[&<]/;
+const rcdataGlobalRE = /[&<]/g;
 
-/**
- * Strips special characters from HTML comments.
- *
- * @param src - The source string.
- * @returns {string} The cleaned string.
- */
-export function escapeHTMLComment(src: string): string {
-  return src.replaceAll(commentStripRE, '');
+export function escapeRCDATA(value: string): string {
+  if (!value || !rcdataRE.test(value)) return value || '';
+  return value.replaceAll(rcdataGlobalRE, (ch) => (ch === '&' ? '&amp;' : '&lt;'));
 }
 
-/**
- * Regular expression for matching special characters in CSS variable names
- * @type {RegExp}
- */
-export const cssVarNameEscapeSymbolsRE = /[ !"#$%&'()*+,./:;<=>?@[\\\]^`{|}~]/g;
-
-/**
- * Escapes special characters in CSS variable names.
- *
- * @param key - The CSS variable name.
- * @param doubleEscape - Whether to apply double escaping.
- * @returns The escaped CSS variable name.
- */
-export function getEscapedCssVarName(key: string, doubleEscape: boolean): string {
-  return key.replaceAll(cssVarNameEscapeSymbolsRE, (s) =>
-    doubleEscape ? (s === '"' ? '\\\\\\"' : `\\\\${s}`) : `\\${s}`,
-  );
-}
+/** Detects style end tags that can terminate HTML RAWTEXT content early. */
+export const STYLE_END_TAG = /<\/style(?=[\t\n\f\r />])/i;

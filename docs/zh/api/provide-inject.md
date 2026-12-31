@@ -16,7 +16,7 @@ Essor 提供了一套轻量的依赖注入系统，基于组件作用域树实�
 在父组件中使用 `provide`：
 
 ```tsx
-import { provide } from '@estjs/template';
+import { provide } from 'essor';
 import { signal } from '@estjs/signals';
 
 function ThemeProvider({ children }) {
@@ -36,7 +36,7 @@ function ThemeProvider({ children }) {
 在任意后代组件中使用 `inject`：
 
 ```tsx
-import { inject } from '@estjs/template';
+import { inject } from 'essor';
 
 function ThemedButton() {
   const theme = inject('theme'); // 返回 signal getter

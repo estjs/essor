@@ -2,7 +2,7 @@
 name: writing-essor-apps
 description: Use when writing or revising Essor app, example, demo, page, or entry-file code for client-only, hydrate, SSR, or SSG flows, especially when public imports, $ reactivity, forms, async data, stores, component patterns, or hydration-safe markup must stay correct. Do not use for babel-plugin, runtime, server, signals, template, or other packages/*/src internals.
 license: MIT
-compatibility: essor >= 0.0.16-beta.8
+ompatibility: essor >= 0.0.16-beta.8
 ---
 
 # Writing Essor Apps
@@ -35,9 +35,9 @@ Wrong answer here invalidates everything below. If unclear, stop and ask the use
 4. Server and client target the **same selector** and the **same root component**.
 
 ### server-render (build/script side)
-1. `import { renderToString | renderToStringAsync, createSSRContext } from '@estjs/server'`.
+1. `import { renderToString | renderToStringAsync, createSSRContext } from 'essor/server'`.
 2. `createSSRContext()` only when `Portal` is used; collect `ctx.teleports` into the final HTML.
-3. `@estjs/server` does not export `renderToStream` in `0.0.16-beta.8` — do not invent it.
+3. `renderToStream` and `renderToWebStream` are available from `essor/server` when true streaming is required.
 
 A failure at any gate cascades: skipping gate 3 of `hydrate` is the canonical "SSR clears on load" bug.
 
@@ -60,7 +60,7 @@ Use the fixed scaffolds in [templates.md](references/templates.md) as starting p
 
 **Imports — public surface only**
 - Browser/app: `essor`.
-- Server: `@estjs/server`.
+- Server: `essor/server`.
 - App-local modules and platform APIs (e.g. `fs` in build scripts) are fine; never import from `@estjs/*/src`.
 
 ## Phase 4 — Reviewer Checklist (run before declaring done)
@@ -74,8 +74,8 @@ Each item is independent and binary. Use this same list to self-check new code o
 - [ ] Timers, DOM listeners, sockets disposed via `onDestroy`.
 - [ ] Reorderable `<For>` lists have a `key`.
 - [ ] Async UI sits inside `<Suspense>` with a `fallback`.
-- [ ] Framework imports come only from `essor` or `@estjs/server`; no `@estjs/*/src` paths.
-- [ ] Public APIs used exist in `0.0.16-beta.8` (e.g. no `renderToStream`).
+- [ ] Framework imports come only from `essor` or `essor/server`; no `@estjs/*/src` paths.
+- [ ] Public APIs used exist in the Essor 1.0 public entries.
 - [ ] `bind:value` / `bind:checked` used on the right element type; modifiers in tuple form.
 
 If any item fails, return to Phase 2 or 3 and fix before reporting completion.
@@ -87,7 +87,7 @@ If any item fails, return to Phase 2 or 3 and fix before reporting completion.
 - `window`/`document`/`Date.now()`/`Math.random()` in shared SSR/client render.
 - `onDestroy(() => runner.stop())` on ordinary component-scoped effects.
 - Importing from `@estjs/*/src/...` in app code.
-- Inventing API names (`renderToStream`, dotted bind modifiers like `bind:value.trim`).
+- Inventing private API names or dotted bind modifiers like `bind:value.trim`.
 
 ## References (open only what the current task needs)
 

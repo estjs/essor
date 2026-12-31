@@ -16,54 +16,29 @@
   "files": [
     "dist"
   ],
-  "main": "./dist/signals.js",
-  "module": "./dist/signals.js",
   "types": "./dist/signals.d.ts",
   "exports": {
     ".": {
-      "browser": {
-        "development": {
-          "types": "./dist/signals.d.ts",
-          "require": "./dist/signals.dev.cjs",
-          "import": "./dist/signals.dev.js"
-        },
-        "types": "./dist/signals.d.ts",
-        "require": "./dist/signals.cjs",
-        "import": "./dist/signals.js"
-      },
       "development": {
         "types": "./dist/signals.d.ts",
-        "require": "./dist/signals.dev.cjs",
         "import": "./dist/signals.dev.js"
       },
-      "types": "./dist/signals.d.ts",
-      "require": "./dist/signals.cjs",
-      "import": "./dist/signals.js"
-    }
-  },
-  "typesVersions": {
-    "*": {
-      "*": [
-        "./dist/signals.d.ts"
-      ]
+      "default": {
+        "types": "./dist/signals.d.ts",
+        "import": "./dist/signals.js"
+      }
     }
   },
   "sideEffects": false,
-  "unpkg": "dist/signals.js",
-  "jsdelivr": "dist/signals.js",
   "scripts": {
     "build": "tsup && cross-env NODE_ENV=production tsup --clean=false",
     "dev": "tsup --watch",
-    "bench": "node --expose-gc benchmark/run.js",
-    "bench:quick": "node --expose-gc benchmark/run.js --iterations=5000 --rounds=5"
+    "typecheck:test": "tsc --noEmit -p tsconfig.type-tests.json"
   },
   "dependencies": {
     "@estjs/shared": "workspace:*"
   },
-  "devDependencies": {
-    "@preact/signals-core": "^1.14.4",
-    "alien-signals": "^3.2.1",
-    "solid-js": "^1.9.17",
-    "vue": "^3.6.0-rc.12"
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

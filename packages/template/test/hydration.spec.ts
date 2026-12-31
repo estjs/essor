@@ -1,20 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reactive, signal } from '@estjs/signals';
+import { SPREAD_NAME } from '../src/constants';
 import {
-  beginHydration,
-  claimHydrationNode,
-  claimHydratedNodes,
-  endHydration,
-  getHydrationKey,
   getRenderedElement,
-  hydrationAnchor,
-  hydrationRange,
-  isHydrating,
+  hydrate,
   patchAttrHydrate,
   patchClassHydrate,
   patchStyleHydrate,
-  resetHydrationKey,
-  runWithHydrationRange,
 } from '../src/hydration';
+import { beginHydration, endHydration } from '../src/hydration/hydrate';
+import { adoptAttr, adoptClass, adoptStyle } from '../src/hydration/attrs';
+import {
+  claimHydrationNode,
+  claimUnmarkedNodes,
+  getNextMarker,
+  isHydrationNodeClaimed,
+  runWithoutHydration,
+} from '../src/hydration/cursor';
+import { consumeTeleportAnchor, consumeTeleportBlock } from '../src/hydration/portal';
+import { isHydrating, isNodeHydrated, markNodeHydrated } from '../src/hydration/state';
+import { createApp } from '../src/renderer';
+import { memoEffect } from '../src/dom';
+import { getHydrationKey, onMount, resetHydrationKey } from '../src/scope';
 import { resetEnvironment } from './test-utils';
 
 describe('hydration utilities', () => {
@@ -162,54 +169,51 @@ describe('hydration utilities', () => {
     });
   });
 
-  it('finds markerless hydration anchors with the internal attribute', () => {
+  it('walks Solid-style single-marker hydration ranges including nested markers', () => {
     const root = document.createElement('div');
-    root.innerHTML = '<div data-hk="0"><form data-idx="row" data-hk-idx="0-0"></form></div>';
+    const start = document.createComment('$');
+    const innerText = document.createTextNode('outer');
+    const nestedStart = document.createComment('$');
+    const nestedEl = document.createElement('span');
+    const nestedEnd = document.createComment('/');
+    const end = document.createComment('/');
+    const after = document.createElement('p');
+    root.append(start, innerText, nestedStart, nestedEl, nestedEnd, end, after);
     document.body.appendChild(root);
 
-    beginHydration(root);
-
-    const wrapper = root.firstElementChild;
-    const form = wrapper?.firstElementChild;
-    expect(hydrationAnchor(wrapper, 0)).toBe(form);
+    const [marker, nodes] = getNextMarker(start);
+    expect(marker).toBe(end);
+    expect(nodes).toEqual([innerText, nestedStart, nestedEl, nestedEnd]);
+    root.remove();
   });
 
-  it('finds only the range start matching the root key, slot, and boundary kind', () => {
+  it('tracks depth across streaming Suspense markers ($!s:)', () => {
     const root = document.createElement('div');
-    root.dataset.hk = '7';
-    root.append(
-      document.createComment('user comment'),
-      document.createComment('7-0'),
-      document.createComment('@essor:start:c:wrong:0'),
-      document.createComment('@essor:start:e:7:0'),
-      document.createComment('@essor:start:c:7:1'),
-    );
-    const matching = document.createComment('@essor:start:c:7:0');
-    root.appendChild(matching);
+    const start = document.createComment('$!s:s0');
+    const innerStart = document.createComment('$');
+    const inner = document.createElement('em');
+    const innerEnd = document.createComment('/');
+    const end = document.createComment('/');
+    root.append(start, innerStart, inner, innerEnd, end);
     document.body.appendChild(root);
-    beginHydration(root);
 
-    expect(hydrationRange(root, 0, 'comment')).toBe(matching);
-    expect(hydrationRange(root, 0, 'tail')).toBeUndefined();
+    const [marker, nodes] = getNextMarker(start);
+    expect(marker).toBe(end);
+    expect(nodes).toEqual([innerStart, inner, innerEnd]);
+    root.remove();
   });
 
-  it('claims a keyed range when the root hydration key contains colons', () => {
+  it('returns null marker when closing comment is missing', () => {
     const root = document.createElement('div');
-    root.dataset.hk = 'root:child';
-    const start = document.createComment('@essor:start:c:root:child:0');
-    const ssrNode = document.createElement('strong');
-    const rightBoundary = document.createComment('root:child-0');
-    root.append(start, ssrNode, rightBoundary);
+    const start = document.createComment('$');
+    const orphan = document.createElement('strong');
+    root.append(start, orphan);
     document.body.appendChild(root);
-    beginHydration(root);
 
-    const rangeStart = hydrationRange(root, 0, 'comment');
-    expect(rangeStart).toBe(start);
-    const claimed = runWithHydrationRange(root, rightBoundary, rangeStart!, () =>
-      claimHydrationNode(document.createElement('strong')),
-    );
-    expect(claimed).toBe(ssrNode);
-    expect(start.isConnected).toBe(false);
+    const [marker, nodes] = getNextMarker(start);
+    expect(marker).toBeNull();
+    expect(nodes).toEqual([orphan]);
+    root.remove();
   });
 
   it('suppresses DOM writes during hydration and resumes them afterwards', () => {
@@ -237,7 +241,124 @@ describe('hydration utilities', () => {
     expect(el.style.color).toBe('red');
   });
 
-  it('patches SVG class after hydration via the isSVG flag', () => {
+  it('forwards isSVG in getRenderedElement for post-hydration and CSR fallback templates', () => {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const postHydrationFactory = getRenderedElement('<circle cx="5" cy="5" r="4"></circle>', true);
+    const circle = postHydrationFactory();
+    expect(circle.namespaceURI).toBe(svgNs);
+    expect(circle.tagName).toBe('circle');
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const root = document.createElement('div');
+    root.innerHTML = '<div data-hk="0">wrong-tag</div>';
+    document.body.appendChild(root);
+    beginHydration(root);
+
+    const fallbackFactory = getRenderedElement('<path d="M0 0"></path>', true);
+    const path = fallbackFactory();
+    expect(path.namespaceURI).toBe(svgNs);
+    expect(path.tagName).toBe('path');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('hydration mismatch'));
+    root.remove();
+  });
+
+  it('runs onMount hooks after endHydration so client-only signal updates patch the DOM', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div data-hk="0" class="light" data-theme="light"></div>';
+    document.body.appendChild(root);
+
+    const theme = signal('light');
+    let hydratingInMount: boolean | undefined;
+
+    const App = () => {
+      const el = getRenderedElement(
+        '<div class="light" data-theme="light"></div>',
+      )() as HTMLElement;
+      memoEffect((prev) => {
+        const next = theme.value;
+        patchClassHydrate(el, prev, next);
+        patchAttrHydrate(el, 'data-theme', prev, next);
+        patchStyleHydrate(el, null, { color: next === 'dark' ? 'white' : 'black' });
+        return next;
+      }, 'light');
+      onMount(() => {
+        hydratingInMount = isHydrating();
+        theme.value = 'dark';
+      });
+      return el;
+    };
+
+    const app = hydrate(App, root);
+    const el = root.firstElementChild as HTMLElement;
+    expect(hydratingInMount).toBe(false);
+    expect(el.className).toBe('dark');
+    expect(el.dataset.theme).toBe('dark');
+    expect(el.style.color).toBe('white');
+
+    app?.unmount();
+    root.remove();
+  });
+
+  it('suspends hydration during runWithoutHydration and restores it on exit', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div data-hk="0"></div>';
+    document.body.appendChild(root);
+    beginHydration(root);
+
+    let insideHydrating: boolean | undefined;
+    runWithoutHydration(() => {
+      insideHydrating = isHydrating();
+    });
+
+    expect(insideHydrating).toBe(false);
+    expect(isHydrating()).toBe(true);
+    root.remove();
+  });
+
+  it('adopts styles cleanly without allocating probe DOM elements', () => {
+    const foreignDocument = document.implementation.createHTMLDocument('foreign');
+    const root = foreignDocument.createElement('div');
+    const node = foreignDocument.createElement('span');
+    root.appendChild(node);
+    const createElement = vi.spyOn(foreignDocument, 'createElement');
+
+    beginHydration(root);
+    adoptStyle(node, { color: 'red' });
+
+    expect(createElement).not.toHaveBeenCalled();
+    expect(node.style.color).toBe('red');
+  });
+
+  it('adopts class mismatches on SVG nodes through the attribute path', () => {
+    const root = document.createElement('div');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    root.appendChild(svg);
+    beginHydration(root);
+
+    adoptClass(svg, 'icon active', true);
+
+    expect(svg.getAttribute('class')).toBe('icon active');
+  });
+
+  it('recovers a root tag mismatch to the same DOM as a pure client render', () => {
+    const hydrated = document.createElement('div');
+    hydrated.innerHTML = '<div data-hk="0"><span>stale</span></div>';
+    document.body.appendChild(hydrated);
+    const client = document.createElement('div');
+    document.body.appendChild(client);
+    const App = () => getRenderedElement('<section data-hk="0"><strong>fresh</strong></section>')();
+
+    const hydratedApp = hydrate(App, hydrated);
+    const clientApp = createApp(App, client);
+
+    expect(hydrated.innerHTML).toBe(client.innerHTML);
+    hydratedApp?.unmount();
+    clientApp?.unmount();
+    hydrated.remove();
+    client.remove();
+  });
+
+  it('patches SVG class after hydration even when callers omit the isSVG flag', () => {
     // Regression: a post-hydration reactive class update on an SVG element hits
     // patchClass(el, ...), whose default `el.className =` path throws because an
     // SVG element's className is a read-only SVGAnimatedString. The compiler now
@@ -250,13 +371,12 @@ describe('hydration utilities', () => {
     expect(() => patchClassHydrate(svg, null, 'icon', true)).not.toThrow();
     endHydration();
 
-    // Post-hydration reactive update: without the flag this throws.
-    expect(() => patchClassHydrate(svg, null, 'icon')).toThrow();
-    expect(() => patchClassHydrate(svg, null, 'icon', true)).not.toThrow();
+    // Post-hydration updates infer SVG namespace when the compiler omits a flag.
+    expect(() => patchClassHydrate(svg, null, 'icon')).not.toThrow();
     expect(svg.getAttribute('class')).toBe('icon');
   });
 
-  describe('claimHydratedNodes', () => {
+  describe('claimUnmarkedNodes', () => {
     it('keeps legacy empty-text claiming when no paired start is provided', () => {
       const root = document.createElement('div');
       const existing = document.createTextNode('');
@@ -264,7 +384,7 @@ describe('hydration utilities', () => {
       document.body.appendChild(root);
       beginHydration(root);
 
-      const claimed = claimHydratedNodes(root, [document.createTextNode('')]);
+      const claimed = claimUnmarkedNodes(root, [document.createTextNode('')]);
 
       expect(claimed).toEqual([existing]);
       expect([...root.childNodes]).toEqual([existing]);
@@ -287,7 +407,7 @@ describe('hydration utilities', () => {
         document.createTextNode('World'),
       ];
 
-      const claimed = claimHydratedNodes(root, expected, undefined);
+      const claimed = claimUnmarkedNodes(root, expected, undefined);
       expect(claimed).not.toBeNull();
       expect(claimed).toHaveLength(3);
       expect(claimed![0].textContent).toBe('Hello, ');
@@ -322,7 +442,7 @@ describe('hydration utilities', () => {
         document.createTextNode('World'),
       ];
 
-      const claimed = claimHydratedNodes(root, expected, undefined);
+      const claimed = claimUnmarkedNodes(root, expected, undefined);
 
       expect(claimed).not.toBeNull();
       expect(claimed).toHaveLength(4);
@@ -353,7 +473,7 @@ describe('hydration utilities', () => {
       beginHydration(root);
 
       const expected = [document.createElement('div')];
-      const claimed = claimHydratedNodes(root, expected, undefined);
+      const claimed = claimUnmarkedNodes(root, expected, undefined);
 
       expect(claimed).toBeNull();
       // Assertion updated for the cursor-safety fix: the cursor node was
@@ -376,7 +496,7 @@ describe('hydration utilities', () => {
       beginHydration(root);
 
       const expected = [document.createElement('div'), document.createElement('em')];
-      const claimed = claimHydratedNodes(root, expected, undefined);
+      const claimed = claimUnmarkedNodes(root, expected, undefined);
 
       expect(claimed).toBeNull();
       expect(ssrEm.isConnected).toBe(false);
@@ -397,7 +517,7 @@ describe('hydration utilities', () => {
       beginHydration(root);
 
       const expected = [document.createElement('span'), document.createElement('span')];
-      const claimed = claimHydratedNodes(root, expected, undefined);
+      const claimed = claimUnmarkedNodes(root, expected, undefined);
 
       expect(claimed).toBeNull();
       // The claimed tail is cleaned up so the CSR fallback cannot duplicate it…
@@ -408,5 +528,258 @@ describe('hydration utilities', () => {
 
       root.remove();
     });
+  });
+});
+
+describe('hydration edge contracts', () => {
+  beforeEach(() => {
+    resetEnvironment();
+    resetHydrationKey();
+    endHydration();
+  });
+
+  afterEach(() => {
+    endHydration();
+    resetHydrationKey();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('gathers portal anchors and returns malformed blocks as mismatches', () => {
+    const root = document.createElement('main');
+    const callsite = document.createComment('teleport-anchor');
+    const target = document.createElement('aside');
+    target.append(
+      document.createComment('teleport-start'),
+      document.createElement('span'),
+      document.createComment('teleport-end'),
+    );
+    root.append(callsite, target);
+    document.body.appendChild(root);
+
+    beginHydration(root);
+
+    expect(consumeTeleportAnchor()).toBe(callsite);
+    expect(consumeTeleportAnchor()).toBeNull();
+    const block = consumeTeleportBlock(target);
+    expect(block?.start.data).toBe('teleport-start');
+    expect(block?.end.data).toBe('teleport-end');
+    expect(block?.nodes).toHaveLength(1);
+    expect(consumeTeleportBlock(target)).toBeNull();
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const orphanTarget = document.createElement('aside');
+    orphanTarget.append(document.createComment('teleport-start'), document.createElement('b'));
+    root.appendChild(orphanTarget);
+    beginHydration(root);
+    expect(consumeTeleportBlock(orphanTarget)).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('orphaned <!--teleport-start-->'));
+  });
+
+  it('adopts attributes only when normalized values differ', () => {
+    const root = document.createElement('div');
+    const node = document.createElement('span');
+    node.setAttribute('class', 'alpha beta');
+    node.style.color = 'red';
+    root.appendChild(node);
+    document.body.appendChild(root);
+
+    adoptAttr(node, 'title', 'outside');
+    expect(node.getAttribute('title')).toBe('outside');
+
+    beginHydration(root);
+    const setAttribute = vi.spyOn(node, 'setAttribute');
+    adoptAttr(node, 'title', 'outside');
+    adoptClass(node, 'beta alpha'); // same token set: no DOM write
+    adoptStyle(node, { color: 'red' }); // CSSOM-equivalent: no DOM write
+    expect(setAttribute).not.toHaveBeenCalled();
+
+    adoptAttr(node, 'title', 'updated');
+    adoptClass(node, ['gamma', 'delta']);
+    adoptStyle(node, { color: 'blue', marginTop: '2px' });
+    expect(node.getAttribute('title')).toBe('updated');
+    expect(node.getAttribute('class')).toBe('gamma delta');
+    expect(node.style.color).toBe('blue');
+    expect(node.style.marginTop).toBe('2px');
+  });
+
+  it('restores hydration state around CSR fallback work', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div data-hk="0"></div>';
+    document.body.appendChild(root);
+    beginHydration(root);
+
+    const node = document.createElement('p');
+    expect(isHydrationNodeClaimed(node)).toBe(false);
+    expect(claimHydrationNode(node)).toBe(node);
+    expect(isNodeHydrated(node)).toBe(false);
+
+    expect(getHydrationKey()).toBe('0');
+    const fresh = runWithoutHydration(() => {
+      expect(isHydrating()).toBe(false);
+      return getRenderedElement('<em>csr</em>')();
+    });
+    expect(fresh.tagName).toBe('EM');
+    expect(isHydrating()).toBe(true);
+    expect(getHydrationKey()).toBe('1');
+
+    markNodeHydrated(node);
+    expect(isNodeHydrated(node)).toBe(true);
+  });
+
+  it('handles empty-text claims with claimUnmarkedNodes', () => {
+    const emptyRoot = document.createElement('section');
+    emptyRoot.appendChild(document.createElement('i'));
+    document.body.appendChild(emptyRoot);
+    beginHydration(emptyRoot);
+    const claimed = claimUnmarkedNodes(emptyRoot, [
+      document.createTextNode(''),
+      document.createElement('i'),
+    ]);
+    expect(claimed).not.toBeNull();
+    expect(claimed?.map((node) => node.textContent)).toEqual(['', '']);
+  });
+
+  it('rejects invalid backward claims and supports empty expected ranges', () => {
+    const root = document.createElement('div');
+    root.append(document.createElement('span'), document.createComment('server'));
+    document.body.appendChild(root);
+    beginHydration(root);
+
+    expect(claimUnmarkedNodes(root, [])).toEqual([]);
+    expect(claimUnmarkedNodes(root, [document.createElement('div')])).toBeNull();
+    expect(claimUnmarkedNodes(root, [document.createComment('other')])).toBeNull();
+    const foreignBefore = document.createComment('foreign');
+    expect(claimUnmarkedNodes(root, [document.createElement('span')], foreignBefore)).toBeNull();
+  });
+
+  it('rejects backward hydration claims for missing, wrong-type, and wrong-text nodes', () => {
+    const root = document.createElement('div');
+    root.append(document.createTextNode('server'), document.createComment('server-end'));
+    document.body.appendChild(root);
+    beginHydration(root);
+
+    expect(
+      claimUnmarkedNodes(root, [
+        document.createTextNode('client'),
+        document.createTextNode('more'),
+      ]),
+    ).toBeNull();
+    expect(claimUnmarkedNodes(root, [document.createElement('div')])).toBeNull();
+    expect(claimUnmarkedNodes(root, [document.createComment('different')])).toBeNull();
+
+    const emptyRoot = document.createElement('section');
+    document.body.appendChild(emptyRoot);
+    beginHydration(emptyRoot);
+    expect(claimUnmarkedNodes(emptyRoot, [document.createTextNode('text')])).toBeNull();
+  });
+
+  it('covers missing hydration targets and non-browser factories', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(hydrate(() => null, '#does-not-exist')).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('target element not found'));
+
+    const root = document.createElement('div');
+    root.innerHTML = '<div data-hk="0">ready</div>';
+    document.body.appendChild(root);
+    const App = () => getRenderedElement('<div>ready</div>')();
+    const app = hydrate(App, root);
+    expect(root.firstElementChild?.textContent).toBe('ready');
+    app?.unmount();
+
+    vi.stubGlobal('window', undefined);
+    expect(() => getRenderedElement('<div />')()).toThrow(
+      'getRenderedElement called in non-browser environment',
+    );
+  });
+
+  it('handles empty text and non-matching suffix checks during unmarked claiming', () => {
+    const uParent = document.createElement('div');
+    const uSpan = document.createElement('span');
+    uParent.append(uSpan);
+    beginHydration(uParent);
+    const claimedEmpty = claimUnmarkedNodes(
+      uParent,
+      [document.createTextNode(''), document.createElement('span')],
+      undefined,
+    );
+    expect(claimedEmpty).toHaveLength(2);
+    expect(claimedEmpty?.[0].textContent).toBe('');
+    expect(claimedEmpty?.[1]).toBe(uSpan);
+
+    const tParent = document.createElement('div');
+    tParent.append(document.createTextNode('abc'));
+    expect(claimUnmarkedNodes(tParent, [document.createTextNode('xyz')], undefined)).toBeNull();
+    endHydration();
+  });
+
+  it('handles adoptAttr null clearing and adoptStyle string/object/null comparisons', () => {
+    const el = document.createElement('div');
+    el.dataset.x = '1';
+    adoptAttr(el, 'data-x', '1');
+    expect(el.dataset.x).toBe('1');
+    adoptAttr(el, 'data-x', null);
+    expect(Object.hasOwn(el.dataset, 'x')).toBe(false);
+
+    el.style.cssText = 'color: red;';
+    adoptStyle(el, el.style.cssText);
+    adoptStyle(el, 'color: red;');
+    adoptStyle(el, { color: 'red', background: '' });
+    expect(el.style.color).toBe('red');
+    adoptStyle(el, 'color: blue;');
+    expect(el.style.color).toBe('blue');
+    adoptStyle(el, null);
+    expect(el.style.color).toBe('');
+    adoptStyle(el, { color: 'green' });
+    expect(el.style.color).toBe('green');
+    adoptStyle(el, { color: 'green', margin: '0px' });
+    expect(el.style.margin).toBe('0px');
+  });
+
+  it('wires spread event listeners and captures snapshots during hydration', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<button data-hk="0" title="initial">Click</button>';
+    document.body.appendChild(root);
+    const btn = root.querySelector('button')!;
+    const onClick = vi.fn();
+    const spreadProps = reactive<Record<string, unknown>>({ title: 'initial', onClick });
+
+    beginHydration(root);
+    patchAttrHydrate(btn, SPREAD_NAME, undefined, spreadProps);
+    endHydration();
+
+    btn.click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    // Mutating the same reactive object reference after hydration should remove deleted attrs
+    delete spreadProps.title;
+    patchAttrHydrate(btn, SPREAD_NAME, spreadProps, spreadProps);
+    expect(btn.getAttribute('title')).toBeNull();
+    root.remove();
+  });
+
+  it('does not leave split text prefixes behind when claimUnmarkedNodes fails mid-window', () => {
+    const root = document.createElement('div');
+    const div = document.createElement('div');
+    const text = document.createTextNode('foobar');
+    root.append(div, text);
+    document.body.appendChild(root);
+
+    beginHydration(root);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const claimed = claimUnmarkedNodes(
+      root,
+      [document.createElement('span'), document.createTextNode('bar')],
+      undefined,
+    );
+    endHydration();
+
+    expect(claimed).toBeNull();
+    expect(root.childNodes).toHaveLength(2);
+    expect(root.childNodes[0]).toBe(div);
+    expect(root.childNodes[1]).toBe(text);
+    expect(text.textContent).toBe('foobar');
+    warnSpy.mockRestore();
+    root.remove();
   });
 });

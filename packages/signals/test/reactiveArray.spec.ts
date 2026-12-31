@@ -263,7 +263,6 @@ describe('reactivity/reactive/Array', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  // #2427
   it('track length on for ... in iteration', () => {
     const array = reactive([1]);
     let length = '';
@@ -278,7 +277,6 @@ describe('reactivity/reactive/Array', () => {
     expect(length).toBe('01');
   });
 
-  // #9742
   it('mutation on user proxy of reactive Array', () => {
     const array = reactive<number[]>([]);
     const proxy = new Proxy(array, {});

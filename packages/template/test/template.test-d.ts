@@ -2,10 +2,10 @@ import { describe, expectTypeOf, it } from 'vitest';
 import {
   type AnyNode,
   type AppInstance,
-  type Component,
   type ComponentFn,
   For,
   Fragment,
+  Index,
   type InjectionKey,
   Portal,
   type Resource,
@@ -16,13 +16,10 @@ import {
   createApp,
   createComponent,
   createResource,
-  createSSRApp,
   hydrate,
   inject,
-  isComponent,
   onDestroy,
   onMount,
-  onUpdate,
   provide,
 } from '../src';
 
@@ -33,21 +30,16 @@ describe('template typecheck', () => {
     const app = createApp(MyComp, '#app');
     expectTypeOf(app).toEqualTypeOf<AppInstance | undefined>();
 
-    const ssrApp = createSSRApp(MyComp, '#app');
-    expectTypeOf(ssrApp).toEqualTypeOf<AppInstance | undefined>();
-
     const hydrated = hydrate(MyComp, '#app');
     expectTypeOf(hydrated).toEqualTypeOf<AppInstance | undefined>();
   });
 
   it('types lifecycle hooks with optional cleanup return', () => {
     onMount(() => {
-      // cleanup callback can be returned
       return () => {};
     });
 
     onMount(async () => {});
-    onUpdate(() => {});
     onDestroy(() => {});
   });
 
@@ -66,25 +58,47 @@ describe('template typecheck', () => {
     expectTypeOf(num).toEqualTypeOf<number | undefined>();
   });
 
-  it('types createComponent and isComponent', () => {
+  it('types classless createComponent', () => {
     const Dummy: ComponentFn = () => document.createElement('span');
     const comp = createComponent(Dummy);
-    expectTypeOf(comp).toEqualTypeOf<Component<Record<string, unknown>>>();
-    expectTypeOf(isComponent(comp)).toEqualTypeOf<boolean>();
+    expectTypeOf(comp).toEqualTypeOf<AnyNode>();
   });
 
   it('types built-in components', () => {
-    // For
+    // Unkeyed For
     const forNode = For({
       each: [1, 2, 3],
       fallback: () => document.createElement('p'),
       children: (item, index) => {
         expectTypeOf(item).toEqualTypeOf<number>();
-        expectTypeOf(index).toEqualTypeOf<number>();
+        expectTypeOf(index).toEqualTypeOf<() => number>();
         return document.createElement('div');
       },
     });
     expectTypeOf(forNode).toMatchTypeOf<AnyNode>();
+
+    // Keyed For
+    const keyedForNode = For({
+      each: [{ id: 1, label: 'a' }],
+      key: (item) => item.id,
+      children: (item, index) => {
+        expectTypeOf(item).toEqualTypeOf<() => { id: number; label: string }>();
+        expectTypeOf(index).toEqualTypeOf<() => number>();
+        return document.createElement('div');
+      },
+    });
+    expectTypeOf(keyedForNode).toMatchTypeOf<AnyNode>();
+
+    // Index
+    const indexNode = Index({
+      each: ['a', 'b'],
+      children: (item, index) => {
+        expectTypeOf(item).toEqualTypeOf<() => string>();
+        expectTypeOf(index).toEqualTypeOf<number>();
+        return document.createElement('li');
+      },
+    });
+    expectTypeOf(indexNode).toMatchTypeOf<AnyNode>();
 
     // Fragment
     const fragNode = Fragment({
@@ -119,9 +133,10 @@ describe('template typecheck', () => {
       tag: 'ul',
       each: [{ id: 1, text: 'a' }],
       key: (item) => item.id,
-      children: (item) => {
+      children: (item, index) => {
+        expectTypeOf(index).toEqualTypeOf<() => number>();
         const li = document.createElement('li');
-        li.textContent = item.text;
+        li.textContent = item().text;
         return li;
       },
     });

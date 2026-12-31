@@ -1,52 +1,75 @@
+/**
+ * Mount and reconcile pure DOM child arrays.
+ * A failed new range removes nodes already inserted by that mount.
+ */
 import { insertNode, removeNode } from './dom';
 
-/**
- * Resolves insert anchor.
- *
- * @param parent - The parent node.
- * @param candidate - The candidate anchor node.
- * @returns The resolved anchor node or null.
- */
 function resolveInsertAnchor(parent: Node, candidate?: Node | null): Node | null {
   return candidate && candidate.parentNode === parent ? candidate : null;
 }
 
+function findAnchorFrom(
+  parent: Node,
+  nodes: Node[],
+  fromIndex: number,
+  fallback?: Node | null,
+): Node | null {
+  for (let i = fromIndex; i < nodes.length; i++) {
+    const resolved = resolveInsertAnchor(parent, nodes[i]);
+    if (resolved) return resolved;
+  }
+  return resolveInsertAnchor(parent, fallback);
+}
+
+/** Mount a new range, appending if its anchor has already left the parent. */
+export function mountNodes(parent: Node, nodes: Node[], before?: Node | null): Node[] {
+  const anchor = resolveInsertAnchor(parent, before);
+  let mounted = 0;
+  try {
+    for (; mounted < nodes.length; mounted++) insertNode(parent, nodes[mounted], anchor);
+  } catch (error) {
+    // The caller only takes ownership after a successful mount. Leave unvisited siblings alone.
+    while (mounted > 0) removeNode(nodes[--mounted]);
+    throw error;
+  }
+  return nodes;
+}
+
+function removeFromParent(parent: Node, node: Node): void {
+  if (node.parentNode === parent) removeNode(node);
+}
+
 /**
- * Reconcile two arrays of real DOM nodes with minimal DOM operations.
- * This is the list reconciler for fine-grained rendering.
- *
- * @param parent - The parent node.
- * @param oldNodes - The array of current nodes.
- * @param newNodes - The array of new nodes.
- * @param anchor - Optional reference node for insertion.
- * @returns The new array of nodes.
+ * Reconcile two DOM node arrays by reusing and moving existing nodes.
+ * Uses `parent.textContent = ''` when clearing the sole children of `parent`.
  */
 export function reconcileArrays(
   parent: Node,
   oldNodes: Node[],
   newNodes: Node[],
-  anchor?: Node,
+  anchor?: Node | null,
 ): Node[] {
-  const fallbackAnchor = resolveInsertAnchor(parent, anchor);
   const oldLength = oldNodes.length;
   const newLength = newNodes.length;
 
-  if (oldLength === 0 && newLength === 0) return newNodes;
-
-  if (oldLength === 0) {
-    for (let i = 0; i < newLength; i++) {
-      insertNode(parent, newNodes[i], fallbackAnchor);
-    }
-    return newNodes;
-  }
+  if (oldLength === 0) return mountNodes(parent, newNodes, anchor);
 
   if (newLength === 0) {
-    for (let i = 0; i < oldLength; i++) {
-      removeNode(oldNodes[i]);
+    if (
+      oldNodes[0].parentNode === parent &&
+      oldNodes[0].previousSibling === null &&
+      oldNodes[oldLength - 1].nextSibling === null
+    ) {
+      parent.textContent = '';
+    } else {
+      for (let i = 0; i < oldLength; i++) {
+        removeFromParent(parent, oldNodes[i]);
+      }
     }
     return [];
   }
 
+  const fallbackAnchor = resolveInsertAnchor(parent, anchor);
   let start = 0;
   let oldEnd = oldLength - 1;
   let newEnd = newLength - 1;
@@ -70,18 +93,14 @@ export function reconcileArrays(
 
   if (start > oldEnd) {
     if (start <= newEnd) {
-      const nextPos = newEnd + 1;
-      const nextNode = resolveInsertAnchor(
-        parent,
-        nextPos < newLength ? newNodes[nextPos] : fallbackAnchor,
-      );
+      const nextNode = findAnchorFrom(parent, newNodes, newEnd + 1, fallbackAnchor);
       for (let i = start; i <= newEnd; i++) {
         insertNode(parent, newNodes[i], nextNode);
       }
     }
   } else if (start > newEnd) {
     for (let i = start; i <= oldEnd; i++) {
-      removeNode(oldNodes[i]);
+      removeFromParent(parent, oldNodes[i]);
     }
   } else {
     reconcileUnknownSequence(parent, oldNodes, newNodes, start, oldEnd, newEnd, fallbackAnchor);
@@ -90,18 +109,6 @@ export function reconcileArrays(
   return newNodes;
 }
 
-/**
- * Reconciles unknown sequence of nodes.
- *
- * @param parent - The parent node.
- * @param oldNodes - Current nodes.
- * @param newNodes - New nodes.
- * @param start - Start index of the sequence.
- * @param oldEnd - End index of the old sequence.
- * @param newEnd - End index of the new sequence.
- * @param anchor - Optional reference node for insertion.
- * @returns {void}
- */
 function reconcileUnknownSequence(
   parent: Node,
   oldNodes: Node[],
@@ -112,21 +119,10 @@ function reconcileUnknownSequence(
   anchor?: Node | null,
 ): void {
   const newLength = newEnd - start + 1;
-
-  // For very short sequences, linear search beats Map allocation overhead
-  const findNewIndex =
-    newLength <= 4
-      ? (node: Node) => {
-          for (let i = start; i <= newEnd; i++) {
-            if (newNodes[i] === node) return i;
-          }
-          return undefined;
-        }
-      : (() => {
-          const map = new Map<Node, number>();
-          for (let i = start; i <= newEnd; i++) map.set(newNodes[i], i);
-          return (node: Node) => map.get(node);
-        })();
+  const keyToNewIndexMap = new Map<Node, number>();
+  for (let i = start; i <= newEnd; i++) {
+    if (!keyToNewIndexMap.has(newNodes[i])) keyToNewIndexMap.set(newNodes[i], i);
+  }
 
   const newIndexToOldIndexMap = new Int32Array(newLength);
 
@@ -138,14 +134,14 @@ function reconcileUnknownSequence(
     const oldNode = oldNodes[i];
 
     if (patched >= newLength) {
-      removeNode(oldNode);
+      removeFromParent(parent, oldNode);
       continue;
     }
 
-    const newIndex = findNewIndex(oldNode);
+    const newIndex = keyToNewIndexMap.get(oldNode);
 
     if (newIndex === undefined) {
-      removeNode(oldNode);
+      removeFromParent(parent, oldNode);
     } else {
       newIndexToOldIndexMap[newIndex - start] = i + 1;
 
@@ -160,14 +156,11 @@ function reconcileUnknownSequence(
 
   const increasingNewIndexSequence = moved ? getSequence(newIndexToOldIndexMap) : [];
   let j = increasingNewIndexSequence.length - 1;
+  let anchorNode = findAnchorFrom(parent, newNodes, newEnd + 1, anchor);
 
   for (let i = newLength - 1; i >= 0; i--) {
     const nextIndex = start + i;
     const nextNode = newNodes[nextIndex];
-    const anchorNode = resolveInsertAnchor(
-      parent,
-      nextIndex + 1 < newNodes.length ? newNodes[nextIndex + 1] : anchor,
-    );
 
     if (newIndexToOldIndexMap[i] === 0) {
       insertNode(parent, nextNode, anchorNode);
@@ -178,20 +171,19 @@ function reconcileUnknownSequence(
         j--;
       }
     }
+    const resolved = resolveInsertAnchor(parent, nextNode);
+    if (resolved) anchorNode = resolved;
   }
 }
 
 /**
  * Compute the Longest Increasing Subsequence using patience sorting.
  * O(n log n) time, O(n) space.
- *
- * @param arr - The array of indices.
- * @returns The LIS indices.
  */
 export function getSequence(arr: Int32Array): number[] {
-  const p = new Int32Array(arr.length);
-  const result = [0];
   const len = arr.length;
+  const p = new Int32Array(len);
+  const result: number[] = [];
   let i: number;
   let j: number;
   let u: number;
@@ -200,32 +192,32 @@ export function getSequence(arr: Int32Array): number[] {
 
   for (i = 0; i < len; i++) {
     const arrI = arr[i];
-    if (arrI !== 0) {
-      j = result[result.length - 1];
-      if (arr[j] < arrI) {
-        p[i] = j;
-        result.push(i);
-        continue;
-      }
-      u = 0;
-      v = result.length - 1;
-      while (u < v) {
-        c = (u + v) >> 1;
-        if (arr[result[c]] < arrI) {
-          u = c + 1;
-        } else {
-          v = c;
-        }
-      }
-      if (arrI < arr[result[u]]) {
-        if (u > 0) {
-          p[i] = result[u - 1];
-        }
-        result[u] = i;
-      }
+    if (arrI === 0) continue;
+    if (result.length === 0) {
+      result.push(i);
+      continue;
+    }
+    j = result[result.length - 1];
+    if (arr[j] < arrI) {
+      p[i] = j;
+      result.push(i);
+      continue;
+    }
+    u = 0;
+    v = result.length - 1;
+    while (u < v) {
+      c = (u + v) >> 1;
+      if (arr[result[c]] < arrI) u = c + 1;
+      else v = c;
+    }
+    if (arrI < arr[result[u]]) {
+      if (u > 0) p[i] = result[u - 1];
+      result[u] = i;
     }
   }
+
   u = result.length;
+  if (u === 0) return result;
   v = result[u - 1];
   while (u-- > 0) {
     result[u] = v;

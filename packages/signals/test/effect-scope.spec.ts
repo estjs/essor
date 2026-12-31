@@ -4,14 +4,17 @@ import {
   computed,
   effect,
   effectScope,
+  getCurrentScope,
   nextTick,
+  onCleanupScope,
+  onEffectCleanup,
   onScopeDispose,
   reactive,
+  setCurrentScope,
   signal,
   watch,
 } from '../src';
 import { ReactiveEffect } from '../src/effect';
-import { getCurrentScope, setCurrentScope } from '../src/effectScope';
 
 describe('effectScope', () => {
   it('captures effects, computed values, and cleanups created inside the scope', () => {
@@ -165,6 +168,129 @@ describe('effectScope', () => {
     scope.stop();
     source.value = 2;
     expect(callback).toHaveBeenCalledOnce();
+  });
+});
+
+describe('effectScope ownership helpers', () => {
+  it('a stopped effect leaves its scope empty', () => {
+    const source = signal(0);
+    const scope = effectScope(true);
+    let runs = 0;
+    let cleanups = 0;
+    let runner!: ReturnType<typeof effect>;
+
+    scope.run(() => {
+      runner = effect(() => {
+        source.value;
+        runs++;
+        onEffectCleanup(() => cleanups++);
+      });
+    });
+
+    runner.effect.stop();
+    expect(scope.empty).toBe(true);
+
+    source.value = 1;
+    scope.stop();
+    expect(runs).toBe(1);
+    expect(cleanups).toBe(1);
+  });
+
+  it('exposes the owning scope for nested scopes and null for detached scopes', () => {
+    const parent = effectScope();
+    let child!: EffectScope;
+    parent.run(() => {
+      child = effectScope();
+    });
+
+    expect(child.owner).toBe(parent);
+    expect(parent.owner).toBeNull();
+    expect(effectScope(true).owner).toBeNull();
+    parent.stop();
+  });
+
+  it('visits only active child scopes and applies optional type guards', () => {
+    const parent = effectScope();
+    let first!: EffectScope;
+    let second!: EffectScope;
+    parent.run(() => {
+      first = effectScope();
+      second = effectScope();
+    });
+
+    const visited: EffectScope[] = [];
+    parent.forEachChildScope((scope) => {
+      visited.push(scope);
+      if (visited.length === 1) (scope === first ? second : first).stop();
+    });
+    expect(visited).toHaveLength(2);
+
+    const activeChildren: EffectScope[] = [];
+    parent.forEachChildScope(
+      (scope) => activeChildren.push(scope),
+      (scope) => scope.active,
+    );
+    expect(activeChildren).toHaveLength(1);
+    expect(parent.empty).toBe(false);
+
+    parent.stop();
+    expect(parent.empty).toBe(true);
+  });
+
+  it('rejects recording into a stopped owner and continues cleanup after child failures', () => {
+    const inactive = effectScope(true);
+    inactive.stop();
+    expect(() => inactive.record(effectScope(true))).toThrow(
+      'Cannot record a reactive node in an inactive effect scope.',
+    );
+
+    const parent = effectScope();
+    const cleanupOrder: string[] = [];
+    const cleanupFailure = new Error('child cleanup failed');
+    let first!: EffectScope;
+    let second!: EffectScope;
+    parent.run(() => {
+      first = effectScope();
+      first.run(() =>
+        onScopeDispose(() => {
+          cleanupOrder.push('first');
+          throw cleanupFailure;
+        }),
+      );
+      second = effectScope();
+      second.run(() => onScopeDispose(() => cleanupOrder.push('second')));
+      onScopeDispose(() => cleanupOrder.push('parent'));
+    });
+
+    expect(() => parent.stop()).toThrow(cleanupFailure);
+    expect(first.active).toBe(false);
+    expect(second.active).toBe(false);
+    expect(parent.active).toBe(false);
+    expect(cleanupOrder).toContain('first');
+    expect(cleanupOrder).toContain('second');
+    expect(cleanupOrder).toContain('parent');
+  });
+
+  it('tracks scope emptiness and warns for cleanup registration without an active owner', () => {
+    const scope = effectScope(true);
+    expect(scope.empty).toBe(true);
+    scope.run(() => onCleanupScope(() => {}));
+    expect(scope.empty).toBe(false);
+    scope.stop();
+    expect(scope.empty).toBe(true);
+
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onCleanupScope(() => {});
+    expect(String(warning.mock.calls[0].join(' '))).toContain('no active effect scope');
+    warning.mockClear();
+    onCleanupScope(() => {}, true);
+    expect(warning).not.toHaveBeenCalled();
+
+    const previous = setCurrentScope(scope);
+    onCleanupScope(() => {});
+    expect(String(warning.mock.calls[0].join(' '))).toContain('already disposed');
+    setCurrentScope(previous);
+    warning.mockRestore();
   });
 });
 
@@ -323,7 +449,7 @@ describe('reactivity/effect/scope', () => {
     });
 
     expect(getEffectsCount(scope)).toBe(1);
-    expect(scope.deps?.nextDep?.dep).toBeInstanceOf(EffectScope);
+    expect(scope.children?.[1]).toBeInstanceOf(EffectScope);
 
     expect(dummy).toBe(0);
     counter.num = 7;
@@ -406,15 +532,17 @@ describe('reactivity/effect/scope', () => {
 
     expect(getEffectsCount(scope)).toBe(0);
 
-    scope.run(() => {
-      effect(() => (doubled = counter.num * 2));
-    });
+    expect(
+      scope.run(() => {
+        effect(() => (doubled = counter.num * 2));
+      }),
+    ).toBeUndefined();
 
-    expect(getEffectsCount(scope)).toBe(1);
+    expect(getEffectsCount(scope)).toBe(0);
 
     counter.num = 7;
     expect(dummy).toBe(0);
-    expect(doubled).toBe(14);
+    expect(doubled).toBeUndefined();
   });
 
   it('should fire onScopeDispose hook', () => {
@@ -458,9 +586,9 @@ describe('reactivity/effect/scope', () => {
   it('should dereference child scope from parent scope after stopping child scope (no memleaks)', () => {
     const parent = effectScope();
     const child = parent.run(() => effectScope())!;
-    expect(parent.deps?.dep).toBe(child);
+    expect(parent.children?.[0]).toBe(child);
     child.stop();
-    expect(parent.deps).toBeUndefined();
+    expect(parent.children).toHaveLength(0);
   });
 
   it('getCurrentScope() stays valid when running a detached nested EffectScope', () => {
@@ -646,8 +774,8 @@ describe('reactivity/effect/scope', () => {
 
 function getEffectsCount(scope: EffectScope): number {
   let n = 0;
-  for (let dep = scope.deps; dep !== undefined; dep = dep.nextDep) {
-    if (dep.dep instanceof ReactiveEffect) {
+  for (const child of scope.children ?? []) {
+    if (child instanceof ReactiveEffect) {
       n++;
     }
   }
@@ -667,5 +795,26 @@ describe('edge cases', () => {
     expect(fn).toHaveBeenCalledTimes(1);
     scope.resume();
     expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles explicit owner, duplicate record, paused record, and safe remove', () => {
+    const owner = new EffectScope(true);
+    owner.pause();
+    const child = new EffectScope(false, owner);
+    expect(child.owner).toBe(owner);
+    owner.record(child);
+    expect(owner.children?.length).toBe(1);
+
+    const eff = new ReactiveEffect(() => {});
+    owner.record(eff);
+    owner.record(eff);
+    expect(owner.children?.length).toBe(2);
+
+    const empty = new EffectScope(true);
+    empty.remove(eff);
+    owner.remove(new EffectScope(true));
+    owner.remove(child);
+    expect(owner.children).toEqual([eff]);
+    owner.stop();
   });
 });

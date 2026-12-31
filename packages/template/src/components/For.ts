@@ -1,87 +1,114 @@
-import { type Signal, effect, isSignal, untrack } from '@estjs/signals';
-import { isArray, isFunction, warn } from '@estjs/shared';
-import {
-  type Scope,
-  createScope,
-  disposeScope,
-  getActiveScope,
-  onCleanup,
-  runWithScope,
-} from '../scope';
-import { FOR_COMPONENT, isComponentLike } from '../constants';
-import { insertNode, normalizeNode, removeNode } from '../dom';
-import { getSequence } from '../reconcile';
-import type { AnyNode } from '../types';
+import { type ShallowSignal, type Signal, effect, shallowSignal, untrack } from '@estjs/signals';
+import { EMPTY_ARR, isArray, isFunction, warn } from '@estjs/shared';
+import { type Scope, createScope, disposeScope, getActiveScope, runWithScope } from '../scope';
+import { type AnyNode, FOR_COMPONENT } from '../constants';
+import { readReactive, unwrapSlot } from '../dom';
 
-export interface ForProps<T> {
-  each: T[] | Signal<T[]> | (() => T[]);
-  children: (item: T, index: number) => AnyNode;
-  key?: (item: T, index: number) => unknown;
-  fallback?: () => AnyNode;
+type EachInput<T> =
+  | T[]
+  | Iterable<T>
+  | Signal<T[]>
+  | (() => T[] | Iterable<T> | null | undefined)
+  | null
+  | undefined;
+
+export type UnkeyedForProps<T> = {
+  each: EachInput<T>;
+  key?: undefined;
+  fallback?: AnyNode | (() => AnyNode);
+  children: (item: T, index: () => number) => AnyNode;
+};
+
+export type KeyedForProps<T> = {
+  each: EachInput<T>;
+  key: (item: T, index: number) => unknown;
+  fallback?: AnyNode | (() => AnyNode);
+  children: (item: () => T, index: () => number) => AnyNode;
+};
+
+export type ForProps<T> = UnkeyedForProps<T> | KeyedForProps<T>;
+
+interface ItemEntry<T> {
+  key: unknown;
+  rawItem: T;
+  itemSig?: ShallowSignal<T>;
+  indexSig?: ShallowSignal<number>;
+  value: AnyNode;
+  scope: Scope;
 }
 
-interface ItemEntry {
-  key: unknown;
-  item: unknown;
-  nodes: Node[];
-  scope: Scope; // Track scope for cleanup
+/** Shared O(1) reactive list reader used by `<For>`, `<Index>`, and `<TransitionGroup>`. */
+export function resolveIterableList<T>(
+  input: unknown,
+  onInvalid?: () => void,
+): { list: T[]; wrap?: (item: T) => T } {
+  const raw = readReactive<unknown>(input);
+  if (raw == null) return { list: EMPTY_ARR as unknown as T[] };
+  if (isArray(raw)) {
+    const arr = raw as unknown as Record<string, unknown>;
+    if (!arr.__isReactive__) return { list: raw as T[] };
+    return {
+      list: arr.__arrayIterate__ as T[],
+      wrap: arr.__isShallow__ ? undefined : (arr.__wrapItem__ as (item: T) => T),
+    };
+  }
+  if (typeof (raw as Iterable<T>)[Symbol.iterator] === 'function') {
+    return { list: Array.from(raw as Iterable<T>) };
+  }
+  onInvalid?.();
+  return { list: EMPTY_ARR as unknown as T[] };
+}
+
+/** Expands a returned DocumentFragment once so later list reconciles never see a drained shell. */
+export function unwrapFragment(value: AnyNode): AnyNode {
+  return typeof DocumentFragment !== 'undefined' && value instanceof DocumentFragment
+    ? Array.from(value.childNodes)
+    : value;
 }
 
 /**
- * Optimized For Component
- * - Uses createDetachedScope to avoid parent.children Set overhead
- * - Uses DocumentFragment batching for mass creation
- * - Inlines scope switching for performance
+ * Dual-mode keyed/unkeyed list renderer returning a Reactive Child thunk for
+ * `insert()` + `reconcileArrays()`.
+ *
+ * - Without `key`: Solid 1 referential identity `(item: T, index: () => number)`, zero item signal.
+ * - With `key`: `(item: () => T, index: () => number)` with in-place immutable replacement.
  */
-export function For<T>(props: ForProps<T>): Node {
-  const fragment = document.createDocumentFragment();
-  const marker = document.createComment('');
-  fragment.appendChild(marker);
-
-  let entries: ItemEntry[] = [];
-  let fallbackNodes: Node[] = [];
-  let fallbackScope: Scope | null = null;
-
-  // Capture the scope that is active when <For> is first evaluated. The list
-  // effect below re-runs through the scheduler, where the template-level
-  // `activeScope` is no longer set (it's a module-global restored only inside
-  // runWithScope). Without re-establishing it, renderItem/fallback creation
-  // would run under a detached scope on updates, so `inject()` inside them can
-  // no longer resolve ancestor provides. Mirrors the parentScope capture in
-  // insert().
+export function For<T>(props: KeyedForProps<T>): () => AnyNode;
+// eslint-disable-next-line @typescript-eslint/unified-signatures
+export function For<T>(props: UnkeyedForProps<T>): () => AnyNode;
+export function For<T>(props: ForProps<T>): () => AnyNode {
   const ownerScope = getActiveScope();
-
   const keyFn = props.key;
-  // The JSX babel pipeline wraps a single arrow child in a 1-element array —
-  // `<For>{(item) => …}</For>` becomes `children: [(item) => …]` at runtime.
-  // Unwrap it here so the rest of the component only deals with a function.
-  const raw = props.children as unknown;
-  const renderFn: ForProps<T>['children'] =
-    isArray(raw) && raw.length === 1 && isFunction(raw[0])
-      ? (raw[0] as ForProps<T>['children'])
-      : (props.children as ForProps<T>['children']);
+  const isKeyed = isFunction(keyFn);
+  const renderFn = unwrapSlot(props.children) as (item: any, index: () => number) => AnyNode;
   if (!isFunction(renderFn)) {
     throw new TypeError('<For> requires `children` to be a function (item, index) => Node');
   }
+  const wantsIndex = renderFn.length > 1;
 
-  const getList = (): T[] => {
-    const input = props.each;
-    if (isSignal(input)) return (input as Signal<T[]>).value ?? [];
-    if (isFunction(input)) return (input as () => T[])() ?? [];
-    return (input as T[]) ?? [];
-  };
-
-  const getKey = (item: T, index: number): unknown => (keyFn ? keyFn(item, index) : item);
-
-  // Dev-only: warn about duplicate keys once per component instance to avoid
-  // flooding the console on lists reconciled per keystroke.
+  let entries: ItemEntry<T>[] = [];
+  let cachedOutput: AnyNode[] = [];
+  let fallbackScope: Scope | null = null;
+  let fallbackValue: AnyNode = null;
   let warnedDuplicateKey = false;
+  let warnedInvalid = false;
+  const version = shallowSignal(0);
+
+  const warnInvalid = __DEV__
+    ? () => {
+        if (warnedInvalid) return;
+        warnedInvalid = true;
+        warn('[For] `each` prop is not an array or iterable; treating as empty list.');
+      }
+    : undefined;
 
   const getKeys = (items: T[]): unknown[] => {
-    const keys = new Array<unknown>(items.length);
+    if (!isKeyed) return items;
+    const len = items.length;
+    const keys = new Array<unknown>(len);
     const seen = __DEV__ && !warnedDuplicateKey ? new Set<unknown>() : null;
-    for (const [i, item] of items.entries()) {
-      const key = getKey(item, i);
+    for (let i = 0; i < len; i++) {
+      const key = keyFn(items[i], i);
       keys[i] = key;
       if (seen) {
         if (seen.has(key)) {
@@ -97,290 +124,190 @@ export function For<T>(props: ForProps<T>): Node {
     return keys;
   };
 
-  // Resolve whatever `children(item, index)` returned into actual DOM nodes
-  // and insert them at `before`. Accepts arrays (recursed), Components
-  // (mounted via insertNode), primitives (text via normalizeNode), and
-  // `null`/`false` (skipped — lets children short-circuit a row).
-  const mountValue = (value: AnyNode, parent: Node, before: Node | null): Node[] => {
-    if (value == null || value === false) return [];
-
-    if (isArray(value)) {
-      const nodes: Node[] = [];
-      for (const child of value) nodes.push(...mountValue(child as AnyNode, parent, before));
-      return nodes;
+  const mountFallback = (): AnyNode[] => {
+    if (props.fallback == null) return [];
+    if (!fallbackScope) {
+      fallbackScope = createScope(ownerScope);
+      try {
+        fallbackValue = runWithScope(fallbackScope, () => {
+          const fb = unwrapSlot(props.fallback);
+          return unwrapFragment(
+            untrack(() => (isFunction(fb) ? (fb as () => AnyNode)() : (fb as AnyNode))),
+          );
+        });
+      } catch (error) {
+        disposeScope(fallbackScope);
+        fallbackScope = null;
+        fallbackValue = null;
+        throw error;
+      }
     }
-
-    if (isComponentLike(value)) {
-      insertNode(parent, value as any, before ?? undefined);
-      // Safe to return the live array: Component only ever reassigns
-      // `renderedNodes` (mount/destroy), never mutates it in place, and For
-      // treats `entry.nodes` as read-only.
-      return (value as any).renderedNodes;
-    }
-
-    const node = normalizeNode(value);
-    insertNode(parent, node, before ?? undefined);
-    return [node];
+    return fallbackValue == null || fallbackValue === false ? [] : [fallbackValue];
   };
 
-  const mountFallback = (parent: Node, before: Node | null) => {
-    if (!props.fallback) return;
-    fallbackScope = createScope(getActiveScope() ?? ownerScope);
-    try {
-      runWithScope(fallbackScope, () => {
-        fallbackNodes = mountValue(props.fallback!(), parent, before);
-      });
-    } catch (error) {
-      disposeScope(fallbackScope);
-      fallbackScope = null;
-      fallbackNodes = [];
-      throw error;
-    }
+  const clearFallback = (): void => {
+    if (!fallbackScope) return;
+    disposeScope(fallbackScope);
+    fallbackScope = null;
+    fallbackValue = null;
   };
 
-  const clearFallback = () => {
-    if (fallbackScope) {
-      disposeScope(fallbackScope);
-      fallbackScope = null;
-    }
-    for (const node of fallbackNodes) {
-      // Use removeNode() instead of raw removeChild so Component instances
-      // in the fallback have their destroy() called, preventing scope/effect leaks.
-      removeNode(node as AnyNode);
-    }
-    fallbackNodes = [];
-  };
-
-  /**
-   * Render item with a child scope under the captured owner scope.
-   */
-  const renderItem = (
-    item: T,
+  const createEntry = (
+    rawItem: T,
     index: number,
-    parent: Node,
-    before: Node | null,
-    key = getKey(item, index),
-  ): ItemEntry => {
-    // Prefer the live active scope (correct on initial synchronous mount), but
-    // fall back to the captured owner scope on reactive re-runs when the
-    // template scope context has not been re-established.
-    const parentScope = getActiveScope() ?? ownerScope;
-    const scope = createScope(parentScope);
-    let mountedNodes: Node[] = [];
+    key: unknown,
+    wrap?: (item: T) => T,
+  ): ItemEntry<T> => {
+    const scope = createScope(ownerScope);
+    const item = wrap ? wrap(rawItem) : rawItem;
+    const itemSig = isKeyed ? shallowSignal(item) : undefined;
+    const indexSig = wantsIndex ? shallowSignal(index) : undefined;
+    const readIndex = indexSig ? () => indexSig.value : (undefined as unknown as () => number);
+    let value: AnyNode;
     try {
-      runWithScope(scope, () => {
-        mountedNodes = mountValue(renderFn(item, index), parent, before);
-      });
+      value = unwrapFragment(
+        runWithScope(scope, () =>
+          untrack(() =>
+            itemSig ? renderFn(() => itemSig.value, readIndex) : renderFn(item, readIndex),
+          ),
+        ),
+      );
     } catch (error) {
-      // Dispose the scope immediately to prevent leaks when renderFn throws
       disposeScope(scope);
       throw error;
     }
-
-    return { key, item, nodes: mountedNodes, scope };
+    return { key, rawItem, itemSig, indexSig, value, scope };
   };
 
-  const disposeItem = (entry: ItemEntry) => {
-    disposeScope(entry.scope);
-    for (const node of entry.nodes) {
-      if (node.parentNode) {
-        node.parentNode.removeChild(node);
-      }
+  const updateEntry = (
+    entry: ItemEntry<T>,
+    rawItem: T,
+    index: number,
+    wrap?: (item: T) => T,
+  ): void => {
+    if (entry.indexSig && entry.indexSig.value !== index) entry.indexSig.value = index;
+    if (entry.itemSig && !Object.is(entry.rawItem, rawItem)) {
+      entry.rawItem = rawItem;
+      entry.itemSig.value = wrap ? wrap(rawItem) : rawItem;
     }
   };
 
-  const effectRunner = effect(() => {
-    const newItems = getList();
+  const canReuse = (entry: ItemEntry<T>, rawItem: T): boolean =>
+    isKeyed ? true : Object.is(entry.rawItem, rawItem);
 
-    const parent = marker.parentNode;
-
-    // Initial mount (parent is null because fragment is not attached yet)
-    if (!parent) {
-      if (newItems.length === 0) {
-        mountFallback(fragment, marker);
-      } else {
-        entries = new Array(newItems.length);
-        const newKeys = getKeys(newItems);
-        for (const [i, newItem] of newItems.entries()) {
-          entries[i] = renderItem(newItem, i, fragment, marker, newKeys[i]);
-        }
-      }
-      // Skip reconcile on initial mount — entries are already created
-      return;
-    }
-
-    // Before the fragment is attached, `marker.parentNode` is the fragment
-    // itself; afterwards it is the real host (e.g. the container the user
-    // mounted into). All reconciliation must target the live parent, or
-    // `insertBefore(node, marker)` throws NotFoundError because `marker`
-    // already moved out of the fragment on the first flush.
-    reconcile(parent, newItems);
-  });
-
-  /**
-   * Reconciles the rendered entries against the latest item list.
-   *
-   * @param parent - The parent node.
-   * @param newItems - The new items list.
-   * @returns {void}
-   */
-  function reconcile(parent: Node, newItems: T[]): void {
+  const reconcile = (newItems: T[], wrap?: (item: T) => T): void => {
     const oldLen = entries.length;
     const newLen = newItems.length;
 
-    // ===== FAST PATH 1: Clear all =====
     if (newLen === 0) {
-      for (let i = 0; i < oldLen; i++) {
-        disposeItem(entries[i]);
-      }
+      for (let i = 0; i < oldLen; i++) disposeScope(entries[i].scope);
       entries = [];
-
-      if (props.fallback && fallbackNodes.length === 0) {
-        mountFallback(parent, marker);
-      }
+      cachedOutput = mountFallback();
+      version.value++;
       return;
     }
 
-    // ===== FAST PATH 2: Create all (from empty/fallback) =====
-    if (oldLen === 0 || fallbackNodes.length > 0) {
-      if (fallbackNodes.length > 0) {
-        clearFallback();
-      }
+    if (fallbackScope) clearFallback();
 
-      entries = new Array(newLen);
-
-      // Batch creation in fragment
-      const batchFragment = document.createDocumentFragment();
-      const newKeys = getKeys(newItems);
-
-      for (let i = 0; i < newLen; i++) {
-        // Render to batchFragment, append to end (before=null)
-        entries[i] = renderItem(newItems[i], i, batchFragment, null, newKeys[i]);
-      }
-
-      untrack(() => {
-        parent.insertBefore(batchFragment, marker);
-      });
-      return;
-    }
-
-    // ===== Keyed reconciliation =====
-    //
-    // Each `oldKeyMap` value preserves the entry together with its original
-    // index. The index is the fuel for the LIS-based move minimisation
-    // further down: by mapping each new position to an old position we can
-    // find the longest slice that is already in order and leave it alone.
-    const oldKeyMap = new Map<unknown, Array<[ItemEntry, number]>>();
-    for (let i = 0; i < oldLen; i++) {
-      const entry = entries[i];
-      const list = oldKeyMap.get(entry.key);
-      const pair: [ItemEntry, number] = [entry, i];
-      if (list) list.push(pair);
-      else oldKeyMap.set(entry.key, [pair]);
-    }
-
-    const newEntries: ItemEntry[] = new Array(newLen);
-    const toRemove: ItemEntry[] = [];
-
-    // Batch new nodes in a fragment so multiple creations turn into a
-    // single native DOM insertion. Created lazily — only when a fresh
-    // item is actually rendered so we avoid the allocation when every
-    // entry is reused.
-    let batchFragment: DocumentFragment | null = null;
-
-    // `newIndexToOldIndex[i] === 0`  → newEntries[i] is freshly created.
-    // `newIndexToOldIndex[i] === k + 1` → reused from `entries[k]`.
-    const newIndexToOldIndex = new Int32Array(newLen);
-    let moved = false;
-    let maxOldSeen = 0;
-
-    // Pre-compute keys for all new items to avoid redundant getKey calls
     const newKeys = getKeys(newItems);
 
-    for (let i = 0; i < newLen; i++) {
-      const item = newItems[i];
-      const key = newKeys[i];
-      const oldList = oldKeyMap.get(key);
+    if (oldLen === 0) {
+      const next = new Array<ItemEntry<T>>(newLen);
+      const out = new Array<AnyNode>(newLen);
+      for (let i = 0; i < newLen; i++) {
+        next[i] = createEntry(newItems[i], i, newKeys[i], wrap);
+        out[i] = next[i].value;
+      }
+      entries = next;
+      cachedOutput = out;
+      version.value++;
+      return;
+    }
 
-      if (oldList && oldList.length > 0) {
-        const [reused, oldIndex] = oldList.shift()!;
-        if (Object.is(reused.item, item)) {
-          reused.item = item;
-          newEntries[i] = reused;
-          newIndexToOldIndex[i] = oldIndex + 1;
-          if (oldIndex < maxOldSeen) moved = true;
-          else maxOldSeen = oldIndex;
-        } else {
-          if (!batchFragment) batchFragment = document.createDocumentFragment();
-          untrack(() => disposeItem(reused));
-          newEntries[i] = renderItem(item, i, batchFragment, null, key);
-        }
+    // Single shared reconciliation pass with FIFO buckets for duplicate keys/primitives.
+    let start = 0;
+    let oldEnd = oldLen - 1;
+    let newEnd = newLen - 1;
+
+    while (start <= oldEnd && start <= newEnd) {
+      const entry = entries[start];
+      if (Object.is(entry.key, newKeys[start]) && canReuse(entry, newItems[start])) {
+        updateEntry(entry, newItems[start], start, wrap);
+        start++;
       } else {
-        if (!batchFragment) batchFragment = document.createDocumentFragment();
-        newEntries[i] = renderItem(item, i, batchFragment, null, key);
-        // newIndexToOldIndex[i] remains 0 (fresh entry).
+        break;
       }
     }
 
-    for (const list of oldKeyMap.values()) {
-      for (const [entry] of list) toRemove.push(entry);
+    while (oldEnd >= start && newEnd >= start) {
+      const entry = entries[oldEnd];
+      if (Object.is(entry.key, newKeys[newEnd]) && canReuse(entry, newItems[newEnd])) {
+        updateEntry(entry, newItems[newEnd], newEnd, wrap);
+        oldEnd--;
+        newEnd--;
+      } else {
+        break;
+      }
     }
-    for (const entry of toRemove) untrack(() => disposeItem(entry));
 
-    // ===== Position correction with LIS =====
-    // DOM mutations inside untrack() — signal dependencies were already
-    // established by getList() and renderItem() above.  Pure DOM moves
-    // must not create spurious reactive links.
-    untrack(() => {
-      // We walk the new array right-to-left using `marker` as the initial
-      // anchor, which lets us use `insertBefore(node, nextNode)` uniformly.
-      const lis = moved ? getSequence(newIndexToOldIndex) : [];
-      let lisCursor = lis.length - 1;
-      let nextNode: Node = marker;
+    if (start > oldEnd && start > newEnd) return;
 
-      for (let i = newLen - 1; i >= 0; i--) {
-        const entry = newEntries[i];
-        const nodes = entry.nodes;
-        const isFresh = newIndexToOldIndex[i] === 0;
-        const inLis = !isFresh && moved && lisCursor >= 0 && i === lis[lisCursor];
+    const newEntries = new Array<ItemEntry<T>>(newLen);
+    for (let i = 0; i < start; i++) newEntries[i] = entries[i];
+    for (let i = newEnd + 1; i < newLen; i++) {
+      newEntries[i] = entries[oldEnd + 1 + (i - newEnd - 1)];
+    }
 
-        if (inLis) {
-          // Stable skeleton — leave every node untouched, but still update
-          // `nextNode` so the next iteration has the correct anchor.
-          lisCursor--;
-          for (let j = nodes.length - 1; j >= 0; j--) nextNode = nodes[j];
-          continue;
-        }
+    if (start > oldEnd) {
+      for (let i = start; i <= newEnd; i++) {
+        newEntries[i] = createEntry(newItems[i], i, newKeys[i], wrap);
+      }
+    } else if (start > newEnd) {
+      for (let i = start; i <= oldEnd; i++) disposeScope(entries[i].scope);
+    } else {
+      const buckets = new Map<unknown, number[]>();
+      for (let i = start; i <= oldEnd; i++) {
+        const k = entries[i].key;
+        const bucket = buckets.get(k);
+        if (bucket) bucket.push(i);
+        else buckets.set(k, [i]);
+      }
 
-        // Fresh entry OR reused entry that is out of place → (re)insert each
-        // node. The nextSibling guard keeps us from redundant writes for
-        // multi-node rows whose internal order is already correct.
-        for (let j = nodes.length - 1; j >= 0; j--) {
-          const node = nodes[j];
-          if (node.nextSibling !== nextNode) {
-            parent.insertBefore(node, nextNode);
-          }
-          nextNode = node;
+      const reused = new Uint8Array(oldEnd - start + 1);
+      for (let i = start; i <= newEnd; i++) {
+        const bucket = buckets.get(newKeys[i]);
+        const oldIdx = bucket?.shift();
+        if (oldIdx !== undefined && canReuse(entries[oldIdx], newItems[i])) {
+          reused[oldIdx - start] = 1;
+          const entry = entries[oldIdx];
+          updateEntry(entry, newItems[i], i, wrap);
+          newEntries[i] = entry;
+        } else {
+          newEntries[i] = createEntry(newItems[i], i, newKeys[i], wrap);
         }
       }
-    }); // untrack — end DOM mutation block
+
+      for (let i = start; i <= oldEnd; i++) {
+        if (reused[i - start] === 0) disposeScope(entries[i].scope);
+      }
+    }
 
     entries = newEntries;
-  }
+    const out = new Array<AnyNode>(newLen);
+    for (let i = 0; i < newLen; i++) out[i] = entries[i].value;
+    cachedOutput = out;
+    version.value++;
+  };
 
-  onCleanup(() => {
-    effectRunner.effect.stop();
-    for (const entry of entries) {
-      disposeItem(entry);
-    }
-    entries = [];
-    clearFallback();
-    if (marker.parentNode) {
-      marker.parentNode.removeChild(marker);
-    }
+  effect(() => {
+    const { list, wrap } = resolveIterableList<T>(props.each, warnInvalid);
+    reconcile(list, wrap);
   });
 
-  return fragment;
+  return () => {
+    void version.value;
+    return cachedOutput;
+  };
 }
 
 /*@__PURE__*/ Object.assign(For, { [FOR_COMPONENT]: true });

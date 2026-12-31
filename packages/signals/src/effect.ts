@@ -1,32 +1,32 @@
-import { extend, isFunction, warn } from '@estjs/shared';
-import { activeEffectScope } from './effectScope';
+/**
+ * Reactive effects (`ReactiveEffect`, `effect`, `stop`), ownership scopes
+ * (`EffectScope`, `effectScope`), post-flush microtask scheduling, tracking
+ * control (`pauseTracking`/`enableTracking`/`resetTracking`/`untrack`), and
+ * cleanup registration (`onEffectCleanup`, `onCleanupScope`, `onScopeDispose`).
+ */
+
+import { warn } from '@estjs/shared';
 import {
   type Link,
-  ReactiveFlags,
+  NodeFlags,
   type ReactiveNode,
   activeSub,
   checkDirty,
-  decRunDepth,
-  endBatch,
   endTracking,
-  incRunDepth,
-  link,
   setActiveSub,
-  setIsUntracking,
-  startBatch,
   startTracking,
   unlink,
 } from './graph';
 
-// Re-export for other modules
-export { activeSub, startBatch, endBatch };
-export const shouldTrack = true;
-
 export type EffectScheduler = (...args: any[]) => any;
 
 export interface ReactiveEffectOptions {
+  /** Custom scheduler invoked instead of re-running the effect directly. */
   scheduler?: EffectScheduler;
+  /** Callback invoked once when the effect is stopped. */
   onStop?: () => void;
+  /** `'sync'` runs immediately on flush; `'post'` defers to a microtask. */
+  flush?: 'sync' | 'post';
 }
 
 export interface ReactiveEffectRunner<T = any> {
@@ -34,68 +34,305 @@ export interface ReactiveEffectRunner<T = any> {
   effect: ReactiveEffect;
 }
 
-export enum EffectFlags {
-  /**
-   * ReactiveEffect only
-   */
-  ALLOW_RECURSE = 1 << 7,
-  PAUSED = 1 << 8,
-  STOP = 1 << 10,
-  TRACKING = 1 << 11,
-  DIRTY = 1 << 12,
-  NOTIFIED = 1 << 13,
+/** Object that owns a flat list of disposal callbacks. */
+export interface CleanupOwner {
+  cleanups: (() => void)[] | undefined;
+  cleanupsLength: number;
+}
+
+type ScopeChild = EffectScope | ReactiveEffect;
+
+/** Currently active `EffectScope` capturing newly created effects and child scopes. */
+export let activeEffectScope: EffectScope | undefined;
+
+export function addCleanup(owner: CleanupOwner, fn: () => void): void {
+  (owner.cleanups ??= [])[owner.cleanupsLength++] = fn;
+}
+
+export function cleanup(sub: CleanupOwner): void {
+  if (!sub.cleanupsLength) return;
+  const prevSub = setActiveSub();
+  let failed = false;
+  let firstError: unknown;
+  const cleanups = sub.cleanups!;
+  for (let i = 0; i < sub.cleanupsLength; i++) {
+    const fn = cleanups[i];
+    cleanups[i] = undefined as any;
+    try {
+      fn();
+    } catch (error) {
+      if (!failed) {
+        failed = true;
+        firstError = error;
+      }
+    }
+  }
+  sub.cleanupsLength = 0;
+  setActiveSub(prevSub);
+  if (failed) throw firstError;
+}
+
+/**
+ * Hierarchical reactive ownership container. Disposing a scope stops all child
+ * scopes, effects, unreferenced computeds, and registered cleanup callbacks.
+ */
+export class EffectScope {
+  flags: NodeFlags = NodeFlags.None;
+  owner: EffectScope | null = null;
+  children: ScopeChild[] | undefined = undefined;
+  computeds: Set<ReactiveNode> | undefined = undefined;
+  cleanups: (() => void)[] | undefined = undefined;
+  cleanupsLength = 0;
+
+  constructor(detached = false, owner?: EffectScope) {
+    if (owner) {
+      owner.record(this);
+    } else if (!detached && activeEffectScope) {
+      activeEffectScope.record(this);
+    }
+  }
+
+  /** @internal */
+  record(node: ScopeChild): void {
+    if (!this.active) {
+      throw new Error('Cannot record a reactive node in an inactive effect scope.');
+    }
+    if (node instanceof EffectScope) {
+      if (node.owner === this) return;
+      node.owner = this;
+    } else {
+      if (node.scope === this) return;
+      node.scope = this;
+    }
+    (this.children ??= []).push(node);
+    if (this.flags & NodeFlags.Paused) node.pause();
+  }
+
+  /** @internal */
+  remove(node: ScopeChild): void {
+    const children = this.children;
+    if (!children) return;
+    const index = children.indexOf(node);
+    if (index === -1) return;
+    const last = children.pop()!;
+    if (index < children.length) children[index] = last;
+  }
+
+  /** True until `stop()` is called on this scope. */
+  get active(): boolean {
+    return !(this.flags & NodeFlags.Stop);
+  }
+
+  /** True when the scope holds neither child nodes nor cleanup callbacks. */
+  get empty(): boolean {
+    return (this.children === undefined || this.children.length === 0) && this.cleanupsLength === 0;
+  }
+
+  /** Iterates over a snapshot of active direct child scopes. */
+  forEachChildScope(visitor: (scope: EffectScope) => void): void;
+  forEachChildScope<T extends EffectScope>(
+    visitor: (scope: T) => void,
+    filter: (scope: EffectScope) => scope is T,
+  ): void;
+  forEachChildScope(
+    visitor: (scope: EffectScope) => void,
+    filter?: (scope: EffectScope) => boolean,
+  ): void {
+    const children = this.children;
+    if (!children || children.length === 0) return;
+    const snapshot: EffectScope[] = [];
+    for (const child of children) {
+      if (child instanceof EffectScope && child.active && (!filter || filter(child))) {
+        snapshot.push(child);
+      }
+    }
+    for (const childScope of snapshot) visitor(childScope);
+  }
+
+  pause(): void {
+    if (!(this.flags & NodeFlags.Paused)) {
+      this.flags |= NodeFlags.Paused;
+      const children = this.children;
+      if (children) {
+        for (const child of children) child.pause();
+      }
+    }
+  }
+
+  resume(): void {
+    const flags = this.flags;
+    if (flags & NodeFlags.Paused) {
+      this.flags = flags & ~NodeFlags.Paused;
+      const children = this.children;
+      if (!children) return;
+      const snapshot = children.slice();
+      for (const element of snapshot) {
+        if (element.active) element.resume();
+      }
+    }
+  }
+
+  run<T>(fn: () => T): T | undefined {
+    if (!this.active) {
+      if (__DEV__) warn('cannot run an inactive effect scope.');
+      return undefined;
+    }
+    const prevScope = activeEffectScope;
+    try {
+      activeEffectScope = this;
+      return fn();
+    } finally {
+      activeEffectScope = prevScope;
+    }
+  }
+
+  stop(): void {
+    if (!this.active) return;
+    this.flags = NodeFlags.Stop;
+    const owner = this.owner;
+    if (owner === null) {
+      this.reset();
+      return;
+    }
+    try {
+      this.reset();
+    } finally {
+      if (owner.children !== undefined) owner.remove(this);
+      this.owner = null;
+    }
+  }
+
+  /** @internal */
+  trackComputed(node: ReactiveNode): void {
+    if (!this.active) return;
+    (this.computeds ??= new Set()).add(node);
+  }
+
+  /** @internal */
+  reset(): void {
+    let failed = false;
+    let firstError: unknown;
+    // Detach the array up front so child `stop()` calls skip redundant `remove()` work.
+    const children = this.children;
+    this.children = undefined;
+    if (children) {
+      for (const node of children) {
+        try {
+          node.stop();
+        } catch (error) {
+          if (!failed) {
+            failed = true;
+            firstError = error;
+          }
+        }
+      }
+    }
+    const computeds = this.computeds;
+    if (computeds && computeds.size > 0) {
+      for (const node of computeds) {
+        if (node.subs !== undefined) continue;
+        let dep = node.deps;
+        while (dep !== undefined) dep = unlink(dep, node);
+        node.flags |= NodeFlags.Dirty;
+      }
+      computeds.clear();
+    }
+    try {
+      cleanup(this);
+    } catch (error) {
+      if (!failed) {
+        failed = true;
+        firstError = error;
+      }
+    }
+    if (failed) throw firstError;
+  }
+}
+
+export function effectScope(detached?: boolean): EffectScope {
+  return new EffectScope(detached);
+}
+
+export function getCurrentScope(): EffectScope | undefined {
+  return activeEffectScope;
+}
+
+export function setCurrentScope(scope?: EffectScope): EffectScope | undefined {
+  const previousScope = activeEffectScope;
+  activeEffectScope = scope;
+  return previousScope;
+}
+
+function registerScopeCleanup(fn: () => void, apiName: string, failSilently: boolean): void {
+  const scope = activeEffectScope;
+  if (scope?.active) {
+    addCleanup(scope, fn);
+  } else if (__DEV__ && !failSilently) {
+    warn(
+      scope
+        ? `${apiName}() is called on an already disposed effect scope.`
+        : `${apiName}() is called when there is no active effect scope to be associated with.`,
+    );
+  }
+}
+
+export function onCleanupScope(fn: () => void, failSilently = false): void {
+  registerScopeCleanup(fn, 'onCleanupScope', failSilently);
+}
+
+export function onScopeDispose(fn: () => void, failSilently = false): void {
+  registerScopeCleanup(fn, 'onScopeDispose', failSilently);
 }
 
 export class ReactiveEffect<T = any> implements ReactiveNode {
   deps: Link | undefined = undefined;
   depsTail: Link | undefined = undefined;
-  subs: Link | undefined = undefined;
-  subsTail: Link | undefined = undefined;
-  flags: number = ReactiveFlags.Watching | ReactiveFlags.Dirty;
-
-  /**
-   * @internal
-   */
-  cleanups: (() => void)[] = [];
-  /**
-   * @internal
-   */
+  flags: NodeFlags = NodeFlags.Watching | NodeFlags.Dirty;
+  cleanups: (() => void)[] | undefined = undefined;
   cleanupsLength = 0;
-
-  // @ts-expect-error
+  flush: 'sync' | 'post' = 'sync';
+  postQueued = false;
+  scheduler: EffectScheduler | undefined = undefined;
+  onStop: (() => void) | undefined = undefined;
+  scope: EffectScope | null = null;
+  // @ts-expect-error default placeholder replaced by constructor argument
   fn(): T {}
 
-  constructor(fn?: () => T) {
+  constructor(fn?: () => T, recordInScope = true) {
     if (fn !== undefined) {
       this.fn = fn;
     }
-    if (activeEffectScope) {
-      link(this, activeEffectScope);
+    if (recordInScope && activeEffectScope) {
+      activeEffectScope.record(this);
     }
   }
 
   get active(): boolean {
-    return !(this.flags & EffectFlags.STOP);
+    return !(this.flags & NodeFlags.Stop);
   }
 
   pause(): void {
-    this.flags |= EffectFlags.PAUSED;
+    this.flags |= NodeFlags.Paused;
   }
 
   resume(): void {
-    const flags = (this.flags &= ~EffectFlags.PAUSED);
-    if (flags & (ReactiveFlags.Dirty | ReactiveFlags.Pending)) {
+    const flags = (this.flags &= ~NodeFlags.Paused);
+    if (flags & (NodeFlags.Dirty | NodeFlags.Pending)) {
       this.notify();
     }
   }
 
   notify(): boolean {
-    // Only rerun when a dependency really changed: a Pending effect whose
-    // computed deps resolved to equal values is cleared without running.
-    if (!(this.flags & EffectFlags.PAUSED) && this.dirty) {
-      this.run();
+    if (!(this.flags & NodeFlags.Paused) && this.dirty) {
+      if (this.scheduler !== undefined) {
+        this.scheduler();
+      } else if (this.flush === 'post') {
+        queuePostEffect(this);
+      } else {
+        this.run();
+      }
     }
-    return false; // Return false to indicate this is not a computed
+    return false;
   }
 
   run(): T {
@@ -104,54 +341,57 @@ export class ReactiveEffect<T = any> implements ReactiveNode {
     }
     cleanup(this);
     const prevSub = startTracking(this);
-    incRunDepth();
     try {
-      const res = this.fn();
-      if (isFunction(res)) {
-        this.cleanups[this.cleanupsLength++] = () => cleanupEffect(res as () => void);
+      const result = this.fn();
+      if (this.flags & NodeFlags.ReturnCleanup && typeof result === 'function') {
+        addCleanup(this, result as () => void);
       }
-      return res;
+      return result;
     } finally {
-      decRunDepth();
       endTracking(this, prevSub);
       const flags = this.flags;
       if (
-        (flags & (ReactiveFlags.Recursed | EffectFlags.ALLOW_RECURSE)) ===
-        (ReactiveFlags.Recursed | EffectFlags.ALLOW_RECURSE)
+        (flags & (NodeFlags.Recursed | NodeFlags.AllowRecurse)) ===
+        (NodeFlags.Recursed | NodeFlags.AllowRecurse)
       ) {
-        this.flags = flags & ~ReactiveFlags.Recursed;
+        this.flags = flags & ~NodeFlags.Recursed;
         this.notify();
       }
     }
   }
 
   stop(): void {
-    if (!this.active) {
-      return;
+    if (!this.active) return;
+    if (this.postQueued) {
+      this.postQueued = false;
+      postQueue.delete(this);
     }
-    this.flags = EffectFlags.STOP;
+    this.flags = (this.flags & NodeFlags.ReturnCleanup) | NodeFlags.Stop;
+    const scope = this.scope;
+    if (scope) {
+      this.scope = null;
+      if (scope.children !== undefined) scope.remove(this);
+    }
     let dep = this.deps;
     while (dep !== undefined) {
       dep = unlink(dep, this);
     }
-    while (this.subs !== undefined) {
-      unlink(this.subs);
+    try {
+      cleanup(this);
+    } finally {
+      this.onStop?.();
     }
-    cleanup(this);
   }
 
   get dirty(): boolean {
     const flags = this.flags;
-    if (flags & ReactiveFlags.Dirty) {
-      return true;
-    }
-    if (flags & ReactiveFlags.Pending) {
+    if (flags & NodeFlags.Dirty) return true;
+    if (flags & NodeFlags.Pending) {
       if (checkDirty(this.deps!, this)) {
-        this.flags = flags | ReactiveFlags.Dirty;
+        this.flags = flags | NodeFlags.Dirty;
         return true;
-      } else {
-        this.flags = flags & ~ReactiveFlags.Pending;
       }
+      this.flags = flags & ~NodeFlags.Pending;
     }
     return false;
   }
@@ -166,149 +406,112 @@ export function effect<T = any>(
   }
 
   const e = new ReactiveEffect(fn);
+  e.flags |= NodeFlags.ReturnCleanup;
   if (options) {
-    const { onStop, scheduler } = options;
-    if (onStop) {
-      options.onStop = undefined;
-      const stop = e.stop.bind(e);
-      e.stop = () => {
-        stop();
-        onStop();
-      };
-    }
-    if (scheduler) {
-      options.scheduler = undefined;
-      e.notify = () => {
-        if (e.dirty && !(e.flags & EffectFlags.PAUSED)) {
-          scheduler();
-        }
-        return false;
-      };
-    }
-    extend(e, options);
+    e.flush = options.flush ?? 'sync';
+    e.scheduler = options.scheduler;
+    e.onStop = options.onStop;
   }
   try {
     e.run();
   } catch (error) {
-    e.stop();
+    try {
+      e.stop();
+    } catch {
+      // Preserve initial effect failure.
+    }
     throw error;
   }
-  const runner = e.run.bind(e) as ReactiveEffectRunner;
+  const runner = (() => e.run()) as ReactiveEffectRunner;
   runner.effect = e;
   return runner;
 }
 
-/**
- * Stops the effect associated with the given runner.
- *
- * @param runner - Association with the effect to stop tracking.
- */
 export function stop(runner: ReactiveEffectRunner): void {
   runner.effect.stop();
 }
 
+const postQueue = new Set<ReactiveEffect>();
+let postFlushPending = false;
+
+export function queuePostEffect(effect: ReactiveEffect): void {
+  if (!effect.active || effect.postQueued) return;
+  effect.postQueued = true;
+  postQueue.add(effect);
+  if (!postFlushPending) {
+    postFlushPending = true;
+    queueMicrotask(flushPostEffects);
+  }
+}
+
+function flushPostEffects(): void {
+  postFlushPending = false;
+  const queued = Array.from(postQueue);
+  postQueue.clear();
+
+  let failed = false;
+  let firstError: unknown;
+  for (const eff of queued) {
+    eff.postQueued = false;
+    try {
+      if (eff.active && !(eff.flags & NodeFlags.Paused) && eff.dirty) {
+        eff.run();
+      }
+    } catch (error) {
+      if (!failed) {
+        failed = true;
+        firstError = error;
+      }
+    }
+  }
+  if (failed) throw firstError;
+}
+
 const resetTrackingStack: (ReactiveNode | undefined)[] = [];
 
-/**
- * Temporarily pauses tracking.
- */
 export function pauseTracking(): void {
   resetTrackingStack.push(activeSub);
   setActiveSub();
 }
 
-/**
- * Re-enables effect tracking (if it was paused).
- */
 export function enableTracking(): void {
-  const isPaused = activeSub === undefined;
-  if (!isPaused) {
-    // Add the current active effect to the trackResetStack so it can be
-    // restored by calling resetTracking.
+  if (activeSub !== undefined) {
     resetTrackingStack.push(activeSub);
-  } else {
-    // Add a placeholder to the trackResetStack so we can it can be popped
-    // to restore the previous active effect.
-    resetTrackingStack.push(undefined);
-    for (let i = resetTrackingStack.length - 1; i >= 0; i--) {
-      if (resetTrackingStack[i] !== undefined) {
-        setActiveSub(resetTrackingStack[i]);
-        break;
-      }
+    return;
+  }
+  resetTrackingStack.push(undefined);
+  for (let i = resetTrackingStack.length - 1; i >= 0; i--) {
+    if (resetTrackingStack[i] !== undefined) {
+      setActiveSub(resetTrackingStack[i]);
+      break;
     }
   }
 }
 
-/**
- * Resets the previous global effect tracking state.
- */
 export function resetTracking(): void {
   if (__DEV__ && resetTrackingStack.length === 0) {
-    warn(`resetTracking() was called when there was no active tracking ` + `to reset.`);
+    warn('resetTracking() was called when there was no active tracking to reset.');
   }
-  if (resetTrackingStack.length) {
-    setActiveSub(resetTrackingStack.pop()!);
-  } else {
-    setActiveSub();
-  }
+  setActiveSub(resetTrackingStack.length ? resetTrackingStack.pop()! : undefined);
 }
 
-/**
- * Run a function without tracking dependencies.
- * Any signals read inside the function will not create dependencies.
- *
- * @param fn - The function to run without tracking
- * @returns The return value of the function
- */
 export function untrack<T>(fn: () => T): T {
   const prevSub = setActiveSub();
-  const prevUntracking = setIsUntracking(true);
   try {
     return fn();
   } finally {
-    setIsUntracking(prevUntracking);
     setActiveSub(prevSub);
-  }
-}
-
-export function cleanup(
-  sub: ReactiveNode & { cleanups: (() => void)[]; cleanupsLength: number },
-): void {
-  const l = sub.cleanupsLength;
-  if (l) {
-    for (let i = 0; i < l; i++) {
-      sub.cleanups[i]();
-    }
-    sub.cleanupsLength = 0;
   }
 }
 
 /**
- * Registers a cleanup function for the current active effect.
- * The cleanup function is called right before the next effect run, or when the
- * effect is stopped.
- *
- * Throws a warning if there is no current active effect. The warning can be
- * suppressed by passing `true` to the second argument.
- *
- * @param fn - the cleanup function to be registered
- * @param failSilently - if `true`, will not throw warning when called without
- * an active effect.
+ * Registers a cleanup callback on the currently executing `ReactiveEffect`.
+ * Runs before the next re-execution or when the effect is stopped.
  */
 export function onEffectCleanup(fn: () => void, failSilently = false): void {
   if (activeSub instanceof ReactiveEffect) {
-    activeSub.cleanups[activeSub.cleanupsLength++] = () => cleanupEffect(fn);
+    addCleanup(activeSub, fn);
   } else if (__DEV__ && !failSilently) {
-    warn(`onEffectCleanup() was called when there was no active effect` + ` to associate with.`);
-  }
-}
-
-function cleanupEffect(fn: () => void) {
-  // run cleanup without active effect
-  const prevSub = setActiveSub();
-  try {
-    fn();
-  } finally {
-    setActiveSub(prevSub);
+    warn('onEffectCleanup() was called when there was no active effect to associate with.');
   }
 }

@@ -84,7 +84,7 @@ describe('hMR - Rspack Platform', () => {
 
             try {
               expect(code).toContain('createHMRComponent');
-              expect(code).toContain('virtual:essor-hmr');
+              expect(code).toContain('__virtual_essor_hmr_runtime__');
               // Snapshot might be different from Vite, so we might need a separate snapshot or relaxed match
               expect(code).toMatchSnapshot();
               resolve();

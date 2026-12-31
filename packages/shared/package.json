@@ -16,41 +16,25 @@
   "files": [
     "dist"
   ],
-  "main": "./dist/shared.js",
-  "module": "./dist/shared.js",
   "types": "./dist/shared.d.ts",
   "exports": {
     ".": {
-      "browser": {
-        "development": {
-          "types": "./dist/shared.d.ts",
-          "require": "./dist/shared.dev.cjs",
-          "import": "./dist/shared.dev.js"
-        },
-        "types": "./dist/shared.d.ts",
-        "require": "./dist/shared.cjs",
-        "import": "./dist/shared.js"
-      },
       "development": {
         "types": "./dist/shared.d.ts",
-        "require": "./dist/shared.dev.cjs",
         "import": "./dist/shared.dev.js"
       },
-      "types": "./dist/shared.d.ts",
-      "require": "./dist/shared.cjs",
-      "import": "./dist/shared.js"
-    }
-  },
-  "typesVersions": {
-    "*": {
-      "*": [
-        "./dist/shared.d.ts"
-      ]
+      "default": {
+        "types": "./dist/shared.d.ts",
+        "import": "./dist/shared.js"
+      }
     }
   },
   "sideEffects": false,
   "scripts": {
     "build": "tsup && cross-env NODE_ENV=production tsup --clean=false",
     "dev": "tsup --watch"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

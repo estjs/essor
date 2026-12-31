@@ -22,7 +22,6 @@ English | [简体中文](./README_CN.md)
 - ✨ **`$` Prefix Magic** — Declare `const $count = 0` and it auto-becomes a signal via Babel transform
 - 🎯 **Zero Config** — Works out of the box with `npm create essor@latest`
 - 🔧 **TypeScript** — Full TypeScript support with strict mode
-- 🎨 **JSX Support** — Familiar JSX syntax with two-way binding via `bind:value`
 - 📦 **Modular** — Tree-shakable packages, tiny bundle size
 - 🌐 **SSR/SSG** — Server-side rendering and static site generation
 - 🔄 **HMR** — Hot module replacement with component-level granularity
@@ -79,7 +78,7 @@ function Form() {
 Essor supports both intuitive `$var` compile-time syntax sugar and explicit TypeScript-native primitives:
 
 ```tsx
-import { signal, reactive, toSignals, toValue } from 'essor';
+import { reactive, signal, toSignals, toValue } from 'essor';
 
 // Model A: Explicit Standard TypeScript Signals
 const count = signal(0);
@@ -106,14 +105,14 @@ npm run dev
 | `essor` | Main entry — auto-resolves browser/node exports |
 | `@estjs/signals` | Reactive primitives: signal, computed, effect, reactive, watch |
 | `@estjs/template` | Rendering, hydration, lifecycle, Suspense, Portal |
-| `@estjs/server` | SSR/SSG: `renderToString`, `createSSGComponent` |
+| `essor/server` | SSR/SSG: `renderToString`, `renderToStringAsync`, `renderToStream`, `createSSRComponent` |
 | `babel-plugin-essor` | JSX transform + `$` prefix auto-signal conversion |
 | `unplugin-essor` | Build integration + HMR runtime |
 
 ## 📚 Documentation
 
 - [Documentation](https://essor.netlify.app/)
-- [API Reference](https://essor.netlify.app/api)
+- [API Reference](https://essor.netlify.app/en/api/)
 - [Online Playground](https://essor-playground.netlify.app/)
 - [Examples](./examples)
 
@@ -121,15 +120,10 @@ npm run dev
 
 Check out the [examples](./examples) directory:
 
-- [Signals](./examples/signals) — Signal state, computed outputs, and batch updates
-- [TodoMVC](./examples/todo-mvc) — Basic todo flows with add, edit, filter, toggle, and clear
-- [Fragment](./examples/fragment) — Wrapper-free table rows with conditional detail blocks
-- [Binding](./examples/binding) — Bind API across text, select, range, and files
-- [Provide](./examples/provide) — Scoped dependency injection with nested overrides
-- [Portal](./examples/portal) — Target switching and inline fallback for teleported content
-- [Suspense](./examples/suspense) — Async boundaries with focused loading fallbacks
-- [HMR](./examples/hmr) — Stateful hot-refresh demo
-- [Hydrate](./examples/hydrate) — SSR shell and client hydration flow
+- [TodoMVC](./examples/todo-mvc) — Client rendering, reactive arrays, filters, inline edit, and `bind:*` modifiers
+- [Async SSR](./examples/async-ssr) — `renderToStringAsync`, streaming SSR, `hydrate()` DOM reuse, and no-JS baseline
+- [Transition](./examples/transition) — `<Transition>` (CSS/WAAPI/appear/hooks), `<TransitionGroup>` FLIP, and Suspense/Portal lifecycle
+- [HMR](./examples/hmr) — Stateful hot-refresh demo for Vite and Rspack
 
 ## 🤝 Contributing
 
@@ -150,7 +144,7 @@ pnpm install
 pnpm dev           # Watch mode
 pnpm test          # Unit tests (vitest)
 pnpm test:e2e      # E2E tests (playwright)
-pnpm benchmark:ci  # Headless browser benchmark & size budget gate
+pnpm benchmark:ci  # Bundle-size budget gate
 pnpm prerelease    # Full release gate: lint, build, typecheck, test
 pnpm build         # Build all packages
 ```

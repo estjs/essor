@@ -9,8 +9,11 @@ import { describe, expect, it } from 'vitest';
 import { createContext } from '../src/context';
 import { parseJSX } from '../src/parse';
 import { buildComponentProps, getDynamicAnchorKind } from '../src/generate/client';
-import { applyHmr, collectTopLevelHmrComponents, isSignal, transformSignals, transformMapToFor } from '../src/transform';
-import { isMemberAccessingProperty } from '../src/utils/dom';
+import { applyHmr, collectTopLevelHmrComponents } from '../src/transforms/hmr';
+import { isSignal, transformSignals } from '../src/transforms/signals';
+import { transformMapToFor } from '../src/transforms/map-to-for';
+import { transformProps } from '../src/transforms/props';
+import { isMemberAccessingProperty } from '../src/ast';
 import type { IRElement, IRNode } from '../src/types';
 
 globalThis.__DEV__ = true;
@@ -263,11 +266,38 @@ describe('babel plugin direct helpers', () => {
       transformSignals(path, ctx);
 
       const code = generate(path.node).code;
-      expect(code).toMatch(/const sigCount = .*_signal\$.*\(1\);/);
+      expect(code).toMatch(/const sigCount = .*_shallowSignal\$.*\(1\);/);
       expect(code).toMatch(/const sigComputed = .*_computed\$.*\(\(\) => sigCount\.value\);/);
       expect(code).toContain('sigCount: 1');
       expect(code).toContain('obj.sigCount;');
       expect(code).not.toContain('sigCount.value.value');
+    });
+
+    it('wraps values returned by a local function that shadows signal', () => {
+      const path = getProgramPath(`
+        function signal(value) { return value; }
+        const $value = signal(3);
+        console.log($value);
+      `);
+      const ctx = createContext(path, 'shadowed-signal.tsx', { mode: 'client' });
+      transformSignals(path, ctx);
+      const code = generate(path.node).code;
+      expect(code).toContain('_signal$(signal(3))');
+      expect(code).toContain('console.log($value.value)');
+    });
+
+    it('rewrites signal references introduced while lowering destructuring', () => {
+      const path = getProgramPath(`
+        const $other = 1;
+        const { value: $value = $other } = getValue($other);
+        console.log($value);
+      `);
+      const ctx = createContext(path, 'destructure-signal.tsx', { mode: 'client' });
+      transformSignals(path, ctx);
+      const code = generate(path.node).code;
+      expect(code).toContain('getValue($other.value)');
+      expect(code).toContain('getValue($other.value).value === undefined');
+      expect(code).toContain('console.log($value.value)');
     });
 
     it('rewrites signal assignments and updates without double-wrapping existing .value access', () => {
@@ -290,6 +320,21 @@ describe('babel plugin direct helpers', () => {
       expect(code).toContain('sigCount2.value++;');
       expect(code).not.toContain('value.value');
     });
+  });
+
+  it('rejects a nested AST pattern used as a props rest target', () => {
+    const path = getProgramPath('function Invalid({ value }) { return <div>{value}</div>; }');
+    const declaration = path.node.body[0];
+    if (!t.isFunctionDeclaration(declaration) || !t.isObjectPattern(declaration.params[0])) {
+      throw new Error('Invalid component test AST');
+    }
+    declaration.params[0].properties = [
+      t.restElement(
+        t.objectPattern([t.objectProperty(t.identifier('value'), t.identifier('value'))]),
+      ),
+    ];
+    const ctx = createContext(path, 'nested-rest.tsx', { mode: 'client' });
+    expect(() => transformProps(path, ctx)).toThrow(/rest patterns must bind to an identifier/i);
   });
 
   describe('component props builder', () => {
@@ -374,8 +419,7 @@ describe('babel plugin direct helpers', () => {
       const code = generate(expression).code;
 
       expect(code).toContain('Object.assign');
-      expect(code).toContain('get children()');
-      expect(code).toContain('["child"]');
+      expect(code).toContain('children: ["child"]');
     });
   });
 
@@ -394,7 +438,7 @@ describe('babel plugin direct helpers', () => {
       const text: IRNode = { type: 'text', value: 'label', isStatic: true };
 
       expect(getDynamicAnchorKind([dynamic], 0, 'hydrate')).toBe('tail');
-      expect(getDynamicAnchorKind([dynamic, element], 0, 'hydrate')).toBe('element');
+      expect(getDynamicAnchorKind([dynamic, element], 0, 'hydrate')).toBe('comment');
       expect(getDynamicAnchorKind([dynamic, text], 0, 'hydrate')).toBe('comment');
       expect(getDynamicAnchorKind([dynamic, element], 0, 'client')).toBe('comment');
     });
@@ -426,13 +470,14 @@ describe('babel plugin direct helpers', () => {
         bundler: 'vite',
       } as any);
 
-      collectTopLevelHmrComponents(path, ctx);
+      const hmrComponents = new Set<string>();
+      collectTopLevelHmrComponents(path, ctx, hmrComponents);
 
-      expect((ctx as any).hmrComponents.has('Counter')).toBe(true);
-      expect((ctx as any).hmrComponents.has('Widget')).toBe(true);
-      expect((ctx as any).hmrComponents.has('Nested')).toBe(false);
+      expect(hmrComponents.has('Counter')).toBe(true);
+      expect(hmrComponents.has('Widget')).toBe(true);
+      expect(hmrComponents.has('Nested')).toBe(false);
 
-      applyHmr(path, ctx);
+      applyHmr(path, ctx, hmrComponents);
 
       const code = generate(path.node).code;
       expect(code).toContain('Counter.__signature');

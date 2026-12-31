@@ -1,20 +1,21 @@
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+
+const root = import.meta.dirname;
 
 export default defineConfig({
   define: {
-    __DEV__: JSON.stringify(true),
     __BROWSER__: JSON.stringify(true),
     __VERSION__: JSON.stringify('0.0.0'),
   },
+
   test: {
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
-      // Only include actual source files; e2e and scripts are excluded explicitly.
       include: ['packages/*/src/**'],
       exclude: [
         '**/scripts/**',
-        '**/unplugin/**',
         '**/benchmark/**',
         '**/playground/**',
         '**/examples/**',
@@ -22,14 +23,20 @@ export default defineConfig({
         '**/node_modules/**',
         '**/e2e/**',
         '**/dist/**',
-        '**/version.ts',
       ],
+      thresholds: {
+        statements: 95,
+        branches: 90,
+        functions: 98.5,
+        lines: 97,
+      },
     },
     globals: true,
     environment: 'jsdom',
     watch: false,
-    pool: 'vmThreads',
-    setupFiles: ['./test/setup.ts'],
-    exclude: ['**/node_modules/**', '**/e2e/**'],
+    include: ['packages/*/test/**/*.spec.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**', '**/.cache/**'],
+    setupFiles: [path.resolve(root, 'test/setup.ts')],
+    execArgv: ['--expose-gc'],
   },
 });

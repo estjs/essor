@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, template } from '../src/renderer';
-import { getRenderedElement, hydrate, isHydrating, resetHydrationKey } from '../src/hydration';
-import { onMount } from '../src/lifecycle';
-import { onCleanup } from '../src/scope';
+import { createApp } from '../src/renderer';
 import { createComponent } from '../src/component';
-import { insertNode } from '../src/dom';
-import { inject, provide } from '../src/provide';
+import { insertNode, template } from '../src/dom';
+import { getRenderedElement, hydrate } from '../src/hydration';
+import { isHydrating } from '../src/hydration/state';
+import { inject, onCleanup, onDestroy, onMount, provide, resetHydrationKey } from '../src/scope';
 import { resetEnvironment } from './test-utils';
 
 describe('renderer utilities', () => {
@@ -69,6 +68,27 @@ describe('renderer utilities', () => {
     instance?.unmount();
 
     expect(container.innerHTML).toBe('');
+  });
+
+  it.each(['createApp', 'hydrate'] as const)('makes %s unmount idempotent', (render) => {
+    const container = document.createElement('div');
+    if (render === 'hydrate') container.innerHTML = '<div data-hk="0">ready</div>';
+    document.body.appendChild(container);
+    let destroyed = 0;
+    const Root = () => {
+      onDestroy(() => destroyed++);
+      return render === 'hydrate'
+        ? getRenderedElement('<div>ready</div>')()
+        : document.createElement('div');
+    };
+
+    const instance = render === 'hydrate' ? hydrate(Root, container) : createApp(Root, container);
+    instance?.unmount();
+    instance?.unmount();
+
+    expect(destroyed).toBe(1);
+    expect(container.childNodes).toHaveLength(0);
+    container.remove();
   });
 
   it('returns undefined when target is missing', () => {
@@ -161,10 +181,6 @@ describe('renderer utilities', () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Dependency injection & lifecycle
-// ---------------------------------------------------------------------------
 
 describe('dependency injection & lifecycle', () => {
   beforeEach(() => {

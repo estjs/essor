@@ -44,3 +44,11 @@ ul { list-style: none; margin: 12px 0 0; padding: 0; position: relative; }
 /* Leaving items are absolutely positioned by TransitionGroup; keep the
    transition active on this state so the leave animation actually plays. */
 .list-leave-active { position: absolute; }
+
+.boundary-target {
+  min-height: 48px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px dashed #9aa;
+  border-radius: 4px;
+}

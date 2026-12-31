@@ -6,7 +6,7 @@ The functions on this page are **compiler targets**: they are called by the code
 
 ## Why they are exported
 
-The Babel plugin compiles JSX into plain JavaScript that must `import` these helpers from `@estjs/server` at runtime. They therefore have to be part of the package's export surface — being importable does not make them public API.
+The Babel plugin compiles JSX into plain JavaScript that must `import` these helpers from `essor/server` at runtime. They therefore have to be part of the package's export surface — being importable does not make them public API.
 
 Many of these helpers rely on a trust contract with the compiler: for example, `render()` concatenates string slots **verbatim**, assuming each slot was already escaped by a compile-time-chosen helper. Calling them by hand with user input bypasses that contract and can reintroduce XSS.
 
@@ -30,8 +30,8 @@ Many of these helpers rely on a trust contract with the compiler: for example, `
 | `resolve` | Serializes a component return value at the component boundary: recurses arrays/thunks, escapes bare strings, returns a plain string. |
 | `escapeHTML` | Escapes HTML special characters in a string to entity references (re-exported from `@estjs/shared`). |
 | `injectHydrationKeys` | Adds hydration attributes (`data-hk` etc.) to rendered HTML content. |
-| `getHydrationKey` | Returns the next hydration key from the per-request counter (re-exported from `@estjs/template`). |
-| `resetHydrationKey` | Resets the hydration key counter (re-exported from `@estjs/template`). |
+| `getHydrationKey` | Returns the next hydration key from the per-request counter (re-exported from `essor`). |
+| `resetHydrationKey` | Resets the hydration key counter (re-exported from `essor`). |
 | `TELEPORT_CALLSITE_ANCHOR` / `TELEPORT_BLOCK_START` / `TELEPORT_BLOCK_END` | Comment-marker constants used by SSR `Portal` to mark teleport call sites and teleported content blocks. |
 
 ## What hand-written code should use

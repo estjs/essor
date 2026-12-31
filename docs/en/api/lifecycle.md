@@ -1,13 +1,12 @@
 # Lifecycle Hooks
 
-Essor provides scope-bound lifecycle hooks for executing logic when components mount, update, and destroy.
+Essor provides scope-bound lifecycle hooks for executing logic when components mount and destroy.
 
 ## Overview
 
-Lifecycle hooks are provided in the `@estjs/template` package and must be called inside a component function or scope:
+Lifecycle hooks are provided in the `essor` package and must be called inside a component function or scope:
 
 - `onMount` — Executed after the component mounts
-- `onUpdate` — Executed after the component updates
 - `onDestroy` — Executed before the component destroys
 
 For generic, non-component cleanup, see [Scope Cleanup](#scope-cleanup) below.
@@ -17,7 +16,7 @@ For generic, non-component cleanup, see [Scope Cleanup](#scope-cleanup) below.
 Executed after the component has mounted. If called when the component is already mounted, it executes immediately.
 
 ```tsx
-import { onMount } from '@estjs/template';
+import { onMount } from 'essor';
 import { signal } from '@estjs/signals';
 
 function Timer() {
@@ -47,33 +46,12 @@ onMount(async () => {
 });
 ```
 
-## onUpdate
-
-Executed after each reactive update of the component.
-
-```tsx
-import { onUpdate } from '@estjs/template';
-import { signal } from '@estjs/signals';
-
-function Logger() {
-  let $count = 0;
-
-  onUpdate(() => {
-    console.log('count updated to:', $count);
-  });
-
-  return <button onClick={() => $count++}>{$count}</button>;
-}
-```
-
-Note: `onUpdate` does **not** trigger on the initial mount, only on subsequent reactive updates.
-
 ## onDestroy
 
 Executed before the component is destroyed, used for releasing resources, unsubscribing, etc.
 
 ```tsx
-import { onDestroy } from '@estjs/template';
+import { onDestroy } from 'essor';
 import { signal } from '@estjs/signals';
 
 function Subscriber() {
@@ -150,6 +128,5 @@ When a component is destroyed, cleanup logic executes in the following order:
 
 ```ts
 function onMount(hook: () => void | Promise<void>): void;
-function onUpdate(hook: () => void | Promise<void>): void;
 function onDestroy(hook: () => void | Promise<void>): void;
 ```

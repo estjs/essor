@@ -1,5 +1,24 @@
-import { Transition, TransitionGroup, createApp } from 'essor';
+import { Portal, Suspense, Transition, TransitionGroup, createApp, onMount } from 'essor';
 import './style.css';
+
+type BoundaryContentProps = {
+  onMounted: () => void;
+  onDestroyed: () => void;
+  onClicked: () => void;
+};
+
+function BoundaryContent(props: BoundaryContentProps) {
+  onMount(() => {
+    props.onMounted();
+    return props.onDestroyed;
+  });
+
+  return (
+    <button class="box boundary-content" data-test="boundary-content" onClick={props.onClicked}>
+      Mounted through Suspense and Portal
+    </button>
+  );
+}
 
 function App() {
   let $fadeShow = false;
@@ -9,9 +28,13 @@ function App() {
   let $appearShow = true;
   let $hookCount = 0;
   let $hookShow = false;
+  let $boundaryShow = false;
+  let $boundaryMounts = 0;
+  let $boundaryDestroys = 0;
+  let $boundaryClicks = 0;
   // TransitionGroup demo state — keep ids unique so leave→re-enter and FLIP
   // move animations both have stable identity to work with.
-  let $listItems: Array<{ id: number; label: string }> = [
+  const $listItems: Array<{ id: number; label: string }> = [
     { id: 1, label: 'Apple' },
     { id: 2, label: 'Banana' },
     { id: 3, label: 'Cherry' },
@@ -144,7 +167,7 @@ function App() {
           <button
             data-test="group-add"
             onClick={() => {
-              $listItems = [...$listItems, { id: $nextId, label: `Item ${$nextId}` }];
+              $listItems.push({ id: $nextId, label: `Item ${$nextId}` });
               $nextId = $nextId + 1;
             }}>
             Add
@@ -153,7 +176,7 @@ function App() {
             data-test="group-remove"
             onClick={() => {
               if ($listItems.length > 0) {
-                $listItems = $listItems.slice(0, -1);
+                $listItems.pop();
               }
             }}>
             Remove last
@@ -164,28 +187,52 @@ function App() {
               // Deterministic non-trivial reorder so the FLIP move animation
               // always triggers (last → first).
               if ($listItems.length < 2) return;
-              const next = [...$listItems];
-              const tail = next.pop()!;
-              next.unshift(tail);
-              $listItems = next;
+              const tail = $listItems.pop()!;
+              $listItems.unshift(tail);
             }}>
             Shuffle (move last → first)
           </button>
           <button
             data-test="group-clear"
             onClick={() => {
-              $listItems = [];
+              $listItems.splice(0);
             }}>
             Clear
           </button>
         </div>
         <TransitionGroup name="list" tag="ul" each={() => $listItems} key={(it) => it.id}>
           {(it) => (
-            <li class="list-item" data-test={`group-item-${it.id}`}>
-              {it.label}
+            <li class="list-item" data-test={`group-item-${it().id}`}>
+              {it().label}
             </li>
           )}
         </TransitionGroup>
+      </section>
+
+      <section class="scenario" data-test="scenario-boundaries">
+        <h2>8. Suspense + Portal ownership</h2>
+        <button data-test="boundary-toggle" onClick={() => ($boundaryShow = !$boundaryShow)}>
+          {$boundaryShow ? 'Hide portal content' : 'Show portal content'}
+        </button>
+        <div id="boundary-target" class="boundary-target" data-test="boundary-target">
+          <span>Portal target</span>
+        </div>
+        <p data-test="boundary-lifecycle">
+          mounts: {$boundaryMounts}; destroys: {$boundaryDestroys}; clicks: {$boundaryClicks}
+        </p>
+        {() =>
+          $boundaryShow && (
+            <Portal target="#boundary-target">
+              <Suspense fallback={<span data-test="boundary-fallback">Loading boundary</span>}>
+                <BoundaryContent
+                  onMounted={() => ($boundaryMounts = $boundaryMounts + 1)}
+                  onDestroyed={() => ($boundaryDestroys = $boundaryDestroys + 1)}
+                  onClicked={() => ($boundaryClicks = $boundaryClicks + 1)}
+                />
+              </Suspense>
+            </Portal>
+          )
+        }
       </section>
     </main>
   );

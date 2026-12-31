@@ -16,7 +16,7 @@ Dependency lookup proceeds **upward** along the scope tree: first in the current
 Use `provide` in a parent component:
 
 ```tsx
-import { provide } from '@estjs/template';
+import { provide } from 'essor';
 import { signal } from '@estjs/signals';
 
 function ThemeProvider({ children }) {
@@ -36,7 +36,7 @@ function ThemeProvider({ children }) {
 Use `inject` in any descendant component:
 
 ```tsx
-import { inject } from '@estjs/template';
+import { inject } from 'essor';
 
 function ThemedButton() {
   const theme = inject('theme'); // returns a signal getter

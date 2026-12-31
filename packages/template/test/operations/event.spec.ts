@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addEvent } from '../../src/operations/event';
+import { addEvent } from '../../src/events';
 
 describe('eventHandlers module', () => {
   let element: HTMLElement;

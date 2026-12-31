@@ -1,4 +1,4 @@
-import { type Page, expect, test } from './test-utils';
+import { type Page, expect, test } from './fixtures';
 import type { Locator } from '@playwright/test';
 
 function escapeRegExp(value: string) {
@@ -134,6 +134,31 @@ test.describe('todo-mvc example', () => {
 
     await expect(todoItems(page)).toHaveCount(1);
     await expect(todoRow(page, 'Echo')).toBeVisible();
+
+    await assertNoConsoleErrors();
+  });
+
+  test('handles trim, number, lazy, and composition input modifiers', async ({
+    page,
+    assertNoConsoleErrors,
+  }) => {
+    const note = page.locator('[data-test="modifier-trim-lazy"]');
+    const number = page.locator('[data-test="modifier-number"]');
+    const output = page.locator('[data-test="modifier-values"]');
+
+    await note.fill('  from the form  ');
+    await expect(output).toHaveText('|0');
+    await note.blur();
+    await expect(output).toHaveText('from the form|0');
+
+    await number.fill('7');
+    await expect(output).toHaveText('from the form|7');
+
+    await note.dispatchEvent('compositionstart');
+    await note.fill('  日本語  ');
+    await note.dispatchEvent('compositionend');
+    await note.blur();
+    await expect(output).toHaveText('日本語|7');
 
     await assertNoConsoleErrors();
   });

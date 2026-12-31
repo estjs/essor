@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { normalizeClass, patchClass } from '../../src/operations/class';
+import { normalizeClassName as normalizeClass } from '@estjs/shared';
+import { patchClass } from '../../src/patch';
 
 describe('classNames module', () => {
   let element: HTMLElement;
@@ -30,9 +31,9 @@ describe('classNames module', () => {
       expect(normalizeClass(123)).toBe('123');
     });
 
-    it('should handle boolean values', () => {
-      expect(normalizeClass(true)).toBe('true');
-      expect(normalizeClass(false)).toBe('false');
+    it('should ignore boolean values', () => {
+      expect(normalizeClass(true)).toBe('');
+      expect(normalizeClass(false)).toBe('');
     });
 
     describe('array handling', () => {
@@ -95,12 +96,9 @@ describe('classNames module', () => {
       expect(svgElement.getAttribute('class')).toBe('test-class');
     });
 
-    it('throws when patching SVG class without the isSVG flag', () => {
-      // Documents why the compiler MUST pass isSVG for SVG targets: an SVG
-      // element's `className` is a read-only SVGAnimatedString, so the default
-      // `el.className =` path throws. The isSVG flag routes to setAttribute.
-      expect(() => patchClass(svgElement, null, 'test-class')).toThrow();
-      expect(() => patchClass(svgElement, null, 'test-class', true)).not.toThrow();
+    it('infers SVG namespace when the isSVG flag is omitted', () => {
+      expect(() => patchClass(svgElement, null, 'test-class')).not.toThrow();
+      expect(svgElement.getAttribute('class')).toBe('test-class');
     });
 
     it('should remove class attribute when class is empty string', () => {

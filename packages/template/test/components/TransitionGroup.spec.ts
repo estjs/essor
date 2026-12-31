@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { signal } from '@estjs/signals';
+import { effect, signal } from '@estjs/signals';
 import { TransitionGroup, isTransitionGroup } from '../../src/components/TransitionGroup';
 import { createComponent } from '../../src/component';
 import { onCleanup as onCleanupFromTestScope } from '../../src/scope';
@@ -83,7 +83,8 @@ describe('transitionGroup', () => {
     const wrapper = TransitionGroup({
       each: items,
       key: (n) => n,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const li = document.createElement('li');
         li.textContent = `r${n}`;
         return li;
@@ -108,7 +109,8 @@ describe('transitionGroup', () => {
       each: [1],
       key: (n) => n,
       tag: 'ul',
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const li = document.createElement('li');
         li.textContent = String(n);
         return li;
@@ -129,7 +131,8 @@ describe('transitionGroup', () => {
       each: [1, 2],
       key: (n) => n,
       name: 'fade',
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.textContent = String(n);
         return div;
@@ -155,7 +158,8 @@ describe('transitionGroup', () => {
       each: items,
       key: (n) => n,
       name: 'fade',
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -194,7 +198,8 @@ describe('transitionGroup', () => {
       onLeave: () => {
         /* never call done — keeps the leaving element observable */
       },
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -224,7 +229,8 @@ describe('transitionGroup', () => {
       each: items,
       key: (n) => n,
       css: false,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -251,7 +257,8 @@ describe('transitionGroup', () => {
     const wrapper = TransitionGroup({
       each: items,
       key: (n) => n,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         renderCount[n] = (renderCount[n] ?? 0) + 1;
         const div = document.createElement('div');
         div.dataset.key = String(n);
@@ -294,7 +301,8 @@ describe('transitionGroup', () => {
       // setTimeout(_, 0), which is a macrotask. `await Promise.resolve()`
       // only flushes microtasks, so the class is still present when we read.
       duration: 0,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.rectKey = String(n);
         return div;
@@ -326,7 +334,8 @@ describe('transitionGroup', () => {
       key: (n) => n,
       moveClass: 'pony-move',
       duration: 0,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.rectKey = String(n);
         return div;
@@ -360,7 +369,7 @@ describe('transitionGroup', () => {
     const wrapper = TransitionGroup({
       each: items,
       key: (v) => v,
-      children: (v) => createComponent(Row, { value: v }),
+      children: (v) => createComponent(Row, { value: v() }),
     });
     mountGroup(wrapper);
     flushMount(ctx);
@@ -373,19 +382,14 @@ describe('transitionGroup', () => {
     cleanupContext(ctx);
   });
 
-  // Regression: a Component child rendering multiple root nodes used to leak
-  // its trailing siblings into the wrapper on leave — only `entry.el` (the
-  // first root) was removed. Cleanup must reclaim every rendered root.
-  it('detaches ALL rendered nodes of a multi-root Component on leave', async () => {
+  it('warns and skips multi-root Component rows while disposing their scopes on leave/cleanup', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cleaned: number[] = [];
     const items = signal([1, 2]);
     const MultiRoot = (props: { value: number }) => {
+      onCleanupFromTestScope(() => cleaned.push(props.value));
       const a = document.createElement('span');
-      a.className = `mrow mrow-a-${props.value}`;
-      a.textContent = `a${props.value}`;
       const b = document.createElement('span');
-      b.className = `mrow mrow-b-${props.value}`;
-      b.textContent = `b${props.value}`;
       return [a, b];
     };
 
@@ -394,56 +398,45 @@ describe('transitionGroup', () => {
     const wrapper = TransitionGroup({
       each: items,
       key: (v) => v,
-      css: false, // synchronous detach via the no-animation fast path
-      children: (v) => createComponent(MultiRoot, { value: v }),
+      css: false,
+      children: (v) => createComponent(MultiRoot, { value: v() }),
     });
     mountGroup(wrapper);
     flushMount(ctx);
 
-    // Both rows' two roots are mounted.
-    expect(wrapper.querySelectorAll('.mrow').length).toBe(4);
-
-    items.value = [2];
-    await Promise.resolve();
-
-    // Row 1's BOTH roots (a1 + b1) must be detached, not just the first.
-    expect(wrapper.querySelector('.mrow-a-1')).toBeNull();
-    expect(wrapper.querySelector('.mrow-b-1')).toBeNull();
-    // Row 2 still intact.
-    expect(wrapper.querySelectorAll('.mrow').length).toBe(2);
+    expect(wrapper.querySelectorAll('span')).toHaveLength(0);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('child render returned a non-element value'),
+    );
+    expect(cleaned).toEqual([1, 2]);
 
     popContextStack();
     cleanupContext(ctx);
     warnSpy.mockRestore();
   });
 
-  it('detaches ALL rendered nodes of a multi-root Component on full group cleanup', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('detaches single-root Component rows on full group cleanup', () => {
     const ctx = createContext(null);
     pushContextStack(ctx);
-    const MultiRoot = () => {
+    const SingleRoot = () => {
       const a = document.createElement('em');
       a.className = 'leak-test';
-      const b = document.createElement('em');
-      b.className = 'leak-test';
-      return [a, b];
+      return a;
     };
     const wrapper = TransitionGroup({
       each: [1],
       key: (v) => v,
-      children: () => createComponent(MultiRoot, {}),
+      children: () => createComponent(SingleRoot, {}),
     });
     mountGroup(wrapper);
     flushMount(ctx);
 
-    expect(wrapper.querySelectorAll('.leak-test').length).toBe(2);
+    expect(wrapper.querySelectorAll('.leak-test').length).toBe(1);
 
     popContextStack();
     cleanupContext(ctx);
 
-    // After group teardown, both rendered roots are gone.
     expect(wrapper.querySelectorAll('.leak-test').length).toBe(0);
-    warnSpy.mockRestore();
   });
 
   it('disposes per-row scope when an item is removed (onCleanup fires)', async () => {
@@ -459,7 +452,8 @@ describe('transitionGroup', () => {
       // doesn't fire). The contract — "scope dies when item leaves" — is the
       // same in both modes.
       css: false,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         onCleanupFromTestScope(() => cleaned.push(n));
         const div = document.createElement('div');
         return div;
@@ -483,7 +477,8 @@ describe('transitionGroup', () => {
     const wrapper = TransitionGroup({
       each: [1, 2, 3],
       key: (n) => n,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         onCleanupFromTestScope(() => cleaned.push(n));
         return document.createElement('div');
       },
@@ -509,7 +504,8 @@ describe('transitionGroup', () => {
         key: (n) => n,
         duration: 10_000,
         onAfterEnter: after,
-        children: (n) => {
+        children: (getN) => {
+        const n = getN();
           const div = document.createElement('div');
           div.dataset.key = String(n);
           return div;
@@ -574,7 +570,8 @@ describe('transitionGroup', () => {
       onLeaveCancelled: () => {
         leaveCancelled++;
       },
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -601,10 +598,6 @@ describe('transitionGroup', () => {
     cleanupContext(ctx);
   });
 
-  // ---------------------------------------------------------------------------
-  // Mid-list ops + combined updates
-  // ---------------------------------------------------------------------------
-
   it('add in the middle: only the new item gets enter classes', async () => {
     const items = signal([1, 3]);
     const ctx = createContext(null);
@@ -613,7 +606,8 @@ describe('transitionGroup', () => {
       each: items,
       key: (n) => n,
       name: 'fade',
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -654,7 +648,8 @@ describe('transitionGroup', () => {
       onLeave: () => {
         /* never call done — pin the leaving element so the test can read it */
       },
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -693,7 +688,8 @@ describe('transitionGroup', () => {
       onLeave: () => {
         /* keep leaving entry observable */
       },
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.rectKey = String(n);
         div.dataset.key = String(n);
@@ -742,7 +738,8 @@ describe('transitionGroup', () => {
       each: items,
       key: (n) => n,
       css: false,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -769,7 +766,8 @@ describe('transitionGroup', () => {
       each: items,
       key: (n) => n,
       css: false,
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -798,7 +796,8 @@ describe('transitionGroup', () => {
       css: false, // sync the enter through the no-css path
       onBeforeEnter: (el) => events.push(`before:${(el as HTMLElement).dataset.key}`),
       onAfterEnter: (el) => events.push(`after:${(el as HTMLElement).dataset.key}`),
-      children: (n) => {
+      children: (getN) => {
+        const n = getN();
         const div = document.createElement('div');
         div.dataset.key = String(n);
         return div;
@@ -830,7 +829,9 @@ describe('transitionGroup', () => {
         key: (it: any) => it.id,
         children: (it: any) => {
           const li = document.createElement('li');
-          li.textContent = it.label;
+          effect(() => {
+            li.textContent = it().label;
+          });
           return li;
         },
       });
@@ -862,7 +863,9 @@ describe('transitionGroup', () => {
         children: (it: any) => {
           renders++;
           const li = document.createElement('li');
-          li.textContent = it.label;
+          effect(() => {
+            li.textContent = it().label;
+          });
           return li;
         },
       });
@@ -893,8 +896,10 @@ describe('transitionGroup', () => {
         },
         children: (it: any) => {
           const li = document.createElement('li');
-          li.textContent = it.label;
-          li.dataset.key = String(it.id);
+          effect(() => {
+            li.textContent = it().label;
+            li.dataset.key = String(it().id);
+          });
           return li;
         },
       });
@@ -935,7 +940,8 @@ describe('transitionGroup', () => {
         css: false,
         each: () => items.value,
         key: (n: number) => n,
-        children: (n: number) => {
+        children: (getN) => {
+        const n = getN();
           renders++;
           const li = document.createElement('li');
           li.textContent = `row-${n}`;
@@ -964,5 +970,211 @@ describe('transitionGroup', () => {
 
       cleanupContext(ctx);
     });
+  });
+});
+
+describe('transitionGroup edge paths', () => {
+  let container: HTMLElement;
+
+  beforeEach(() => {
+    resetEnvironment();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('unwraps function and single-item array children and skips invalid rows', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = createContext(null);
+    pushContextStack(ctx);
+    const wrapper = TransitionGroup({
+      each: [1, 2, 3, 4],
+      key: (item) => item,
+      css: false,
+      children: (getItem) => {
+      const item = getItem();
+        if (item === 1) return null;
+        if (item === 2) return false;
+        if (item === 3) return [() => document.createElement('span')];
+        return 42 as any;
+      },
+    });
+    container.appendChild(wrapper);
+    flushMount(ctx);
+
+    expect(wrapper.querySelectorAll('span')).toHaveLength(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('child render returned a non-element value'),
+    );
+
+    popContextStack();
+    cleanupContext(ctx);
+  });
+
+  it('disposes a row scope when rendering a child throws', () => {
+    const ctx = createContext(null);
+    pushContextStack(ctx);
+    const cleaned = vi.fn();
+    const wrapper = TransitionGroup({
+      each: [1],
+      key: (item) => item,
+      children: () => {
+        onCleanupFromTestScope(cleaned);
+        throw new Error('row failed');
+      },
+    });
+    container.appendChild(wrapper);
+    expect(() => flushMount(ctx)).toThrow('row failed');
+    expect(cleaned).toHaveBeenCalledOnce();
+    popContextStack();
+    cleanupContext(ctx);
+  });
+
+  it('runs enter and leave hooks to completion and fires after callbacks', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    const items = signal([1]);
+    const events: string[] = [];
+    const ctx = createContext(null);
+    pushContextStack(ctx);
+    const wrapper = TransitionGroup({
+      each: items,
+      key: (item) => item,
+      name: 'edge',
+      onBeforeEnter: () => events.push('before-enter'),
+      onEnter: (_el, done) => {
+        events.push('enter');
+        done();
+        done();
+      },
+      onAfterEnter: () => events.push('after-enter'),
+      onBeforeLeave: () => events.push('before-leave'),
+      onLeave: (_el, done) => {
+        events.push('leave');
+        done();
+        done();
+      },
+      onAfterLeave: () => events.push('after-leave'),
+      children: (getItem) => {
+      const item = getItem();
+        const element = document.createElement('div');
+        element.dataset.item = String(item);
+        return element;
+      },
+    });
+    container.appendChild(wrapper);
+    flushMount(ctx);
+
+    items.value = [1, 2];
+    await Promise.resolve();
+    expect(events).toEqual(['before-enter', 'enter', 'after-enter']);
+
+    items.value = [2];
+    await Promise.resolve();
+    expect(events).toEqual([
+      'before-enter',
+      'enter',
+      'after-enter',
+      'before-leave',
+      'leave',
+      'after-leave',
+    ]);
+    expect(wrapper.querySelector('[data-item="1"]')).toBeNull();
+
+    popContextStack();
+    cleanupContext(ctx);
+  });
+
+  it('completes CSS enter, leave, and FLIP move waits at zero duration', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    const flushFrame = (): void => {
+      const callback = frames.shift();
+      callback?.(0);
+    };
+    const restoreRects = stubIndexBasedRects();
+    const items = signal([1, 2]);
+    const afterEnter = vi.fn();
+    const afterLeave = vi.fn();
+    const ctx = createContext(null);
+    pushContextStack(ctx);
+    const wrapper = TransitionGroup({
+      each: items,
+      key: (item) => item,
+      duration: 0,
+      onAfterEnter: afterEnter,
+      onAfterLeave: afterLeave,
+      children: (getItem) => {
+      const item = getItem();
+        const element = document.createElement('div');
+        element.dataset.item = String(item);
+        element.dataset.rectKey = String(item);
+        return element;
+      },
+    });
+    container.appendChild(wrapper);
+    flushMount(ctx);
+
+    try {
+      items.value = [1, 2, 3];
+      await Promise.resolve();
+      flushFrame();
+      flushFrame();
+      expect(wrapper.querySelector('[data-item="3"]')?.classList.contains('v-enter-to')).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(afterEnter).toHaveBeenCalledOnce();
+
+      items.value = [2, 1, 3];
+      await Promise.resolve();
+      const moved = wrapper.querySelector('[data-item="1"]') as HTMLElement;
+      expect(moved.classList.contains('v-move')).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(moved.classList.contains('v-move')).toBe(false);
+
+      items.value = [1, 3];
+      await Promise.resolve();
+      flushFrame();
+      flushFrame();
+      expect(wrapper.querySelector('[data-item="2"]')?.classList.contains('v-leave-to')).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(afterLeave).toHaveBeenCalledOnce();
+      expect(wrapper.querySelector('[data-item="2"]')).toBeNull();
+    } finally {
+      restoreRects();
+      popContextStack();
+      cleanupContext(ctx);
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports function-valued lists and component rows without a first HTMLElement', () => {
+    const items = [1, 2];
+    const NoElement = () => document.createTextNode('text-only');
+    const ctx = createContext(null);
+    pushContextStack(ctx);
+    const wrapper = TransitionGroup({
+      each: () => items,
+      key: (item) => item,
+      css: false,
+      children: (item) => (item() === 1 ? createComponent(NoElement) : document.createElement('i')),
+    });
+    container.appendChild(wrapper);
+    flushMount(ctx);
+
+    expect(wrapper.querySelectorAll('i')).toHaveLength(1);
+    expect(wrapper.textContent).toBe('');
+
+    popContextStack();
+    cleanupContext(ctx);
   });
 });

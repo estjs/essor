@@ -1,13 +1,12 @@
 # 生命周期钩子
 
-Essor 提供了与组件作用域绑定的生命周期钩子，用于在组件挂载、更新和销毁时执行逻辑。
+Essor 提供了与组件作用域绑定的生命周期钩子，用于在组件挂载和销毁时执行逻辑。
 
 ## 概述
 
-生命周期钩子在 `@estjs/template` 包中提供，必须在组件函数或作用域内部调用：
+生命周期钩子在 `essor` 包中提供，必须在组件函数或作用域内部调用：
 
 - `onMount` — 组件挂载后执行
-- `onUpdate` — 组件更新后执行
 - `onDestroy` — 组件销毁前执行
 
 组件生命周期之外的通用清理，见下文[作用域清理](#作用域清理)。
@@ -17,7 +16,7 @@ Essor 提供了与组件作用域绑定的生命周期钩子，用于在组件�
 在组件挂载完成后执行。如果调用时组件已经挂载，则立即执行。
 
 ```tsx
-import { onMount } from '@estjs/template';
+import { onMount } from 'essor';
 import { signal } from '@estjs/signals';
 
 function Timer() {
@@ -47,33 +46,12 @@ onMount(async () => {
 });
 ```
 
-## onUpdate
-
-在组件每次响应式更新后执行。
-
-```tsx
-import { onUpdate } from '@estjs/template';
-import { signal } from '@estjs/signals';
-
-function Logger() {
-  let $count = 0;
-
-  onUpdate(() => {
-    console.log('count 更新为:', $count);
-  });
-
-  return <button onClick={() => $count++}>{$count}</button>;
-}
-```
-
-注意：`onUpdate` 在初始挂载时**不会**触发，仅在后续响应式更新时触发。
-
 ## onDestroy
 
 在组件销毁前执行，用于释放资源、取消订阅等。
 
 ```tsx
-import { onDestroy } from '@estjs/template';
+import { onDestroy } from 'essor';
 import { signal } from '@estjs/signals';
 
 function Subscriber() {
@@ -150,6 +128,5 @@ scope.stop(); // 此时 channel.close() 被调用
 
 ```ts
 function onMount(hook: () => void | Promise<void>): void;
-function onUpdate(hook: () => void | Promise<void>): void;
 function onDestroy(hook: () => void | Promise<void>): void;
 ```

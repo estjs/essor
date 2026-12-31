@@ -7,7 +7,7 @@ Essor 的服务端渲染器**默认转义**不可信输出。本页记录转义�
 SSR 期间，**普通字符串永远不被信任**。任何到达输出的裸字符串——无论是手写组件的返回值、`{expr}` 子表达式、`Suspense`/`For` 的 fallback，还是经 `props.children` 转发的内容——都会被 HTML 转义：
 
 ```typescript
-import { renderToString } from '@estjs/server';
+import { renderToString } from 'essor/server';
 
 // 手写组件以普通字符串返回原始标记:
 const Widget = () => '<b>hi</b>';
@@ -43,7 +43,7 @@ renderToString(Comment);
 `unsafeHTML()` 显式地将一个字符串标记为可信的原始 HTML：
 
 ```typescript
-import { renderToString, unsafeHTML } from '@estjs/server';
+import { renderToString, unsafeHTML } from 'essor/server';
 
 const Widget = () => unsafeHTML('<b>hi</b>');
 
@@ -69,14 +69,14 @@ const Comment = ({ text }) => <p>{text}</p>;
 `createSSRComponent(Component, props)` 渲染组件子树并返回**品牌化 SSR 节点**——已经安全的 HTML，可以继续穿越组件边界而不被二次转义。用 `String()` 转换为最终 HTML：
 
 ```typescript
-import { createSSRComponent } from '@estjs/server';
+import { createSSRComponent } from 'essor/server';
 
 const html = String(createSSRComponent(Header, {}));
 ```
 
 ## 迁移说明 (0.0.18)
 
-0.0.18 之前，手写组件可以返回原始 HTML 字符串并按原样输出。从 0.0.18 起这些字符串默认被转义。如果你依赖旧行为，请将可信标记包裹在 `unsafeHTML()` 中。详见[迁移指南](/zh/guide/migration)。
+0.0.18 之前，手写组件可以返回原始 HTML 字符串并按原样输出。从 0.0.18 起这些字符串默认被转义。如果你依赖旧行为，请将可信标记包裹在 `unsafeHTML()` 中。
 
 ## 速查表
 

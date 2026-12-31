@@ -19,7 +19,7 @@ import {
   triggerSignal,
   unSignal,
 } from '../src';
-import { signalsFlags } from '../src/constants';
+import { SignalFlags } from '../src/graph';
 
 describe('reactivity/ref', () => {
   it('should hold a value', () => {
@@ -46,6 +46,18 @@ describe('reactivity/ref', () => {
     expect(fn).toHaveBeenCalledTimes(2);
   });
 
+  it('tracks the latest value when the first subscriber attaches after a write', () => {
+    const value = signal(false);
+    value.value = true;
+
+    const observed: boolean[] = [];
+    const stop = effect(() => observed.push(value.value));
+    value.value = false;
+
+    expect(observed).toEqual([true, false]);
+    stop.effect.stop();
+  });
+
   it('ref wrapped in reactive should not track internal _value access', () => {
     const a = signal(1);
     const b = reactive(a);
@@ -64,7 +76,7 @@ describe('reactivity/ref', () => {
 
     // mutating b.value should trigger the effect twice. (once for a.value change and once for b.value change)
     b.value = 5;
-    expect(fn).toHaveBeenCalledTimes(4);
+    expect(fn).toHaveBeenCalledTimes(3);
     expect(dummy).toBe(5);
   });
 
@@ -654,7 +666,7 @@ describe('edge cases', () => {
     const raw = { a: signal(1), b: 2, c: signal(3) };
     const p = proxySignals(raw) as any;
     expect(p.a).toBe(1);
-    expect(p[signalsFlags.RAW]).toBe(raw);
+    expect(p[SignalFlags.RAW]).toBe(raw);
     p.a = 10;
     expect(raw.a.value).toBe(10);
     p.b = 20;
@@ -702,5 +714,49 @@ describe('edge cases', () => {
       expect.stringContaining('toSignals() expects an object or array'),
     );
     warning.mockRestore();
+  });
+
+  it('shallowSignal returns existing shallow signal unchanged', () => {
+    const s = shallowSignal(1);
+    expect(shallowSignal(s)).toBe(s);
+  });
+
+  it('triggerSignal notifies customSignal and raw signal subscribers', () => {
+    let val = 0;
+    const custom = customSignal<number>((track, trigger) => ({
+      get: () => {
+        track();
+        return val;
+      },
+      set: (next) => {
+        val = next;
+        trigger();
+      },
+    }));
+    const seen: number[] = [];
+    const stop = effect(() => {
+      seen.push(custom.value);
+    });
+    expect(seen).toEqual([0]);
+    val = 2;
+    triggerSignal(custom);
+    expect(seen).toEqual([0, 2]);
+    stop();
+
+    const raw = { subs: undefined } as unknown as Signal;
+    expect(() => triggerSignal(raw)).not.toThrow();
+  });
+
+  it('does not re-notify when reassigning the same shallowReactive proxy to signal()', () => {
+    const sr = shallowReactive({ a: 1 });
+    const s = signal(sr);
+    let runs = 0;
+    effect(() => {
+      void s.value;
+      runs++;
+    });
+    expect(runs).toBe(1);
+    s.value = sr;
+    expect(runs).toBe(1);
   });
 });

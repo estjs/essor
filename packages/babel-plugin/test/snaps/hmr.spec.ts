@@ -88,6 +88,13 @@ describe('hMR transformation', () => {
     expect(output).toContain('const __$registry$__ = [Counter, App];');
   });
 
+  it('tracks and wraps anonymous default export components', async () => {
+    const output = await transform('export default ({ title }) => <h1>{title}</h1>;');
+    expect(output).toContain('export default _default');
+    expect(output).toContain('_default.__signature');
+    expect(output).toContain('const __$registry$__ = [_default]');
+  });
+
   it('should add HMR metadata to components', async () => {
     const input = `
           import { createComponent } from 'essor';

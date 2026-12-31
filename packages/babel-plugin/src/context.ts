@@ -1,12 +1,11 @@
 /**
- * Core Context - Compilation context management
+ * Compilation context management (imports, templates, UIDs).
  */
 import * as t from '@babel/types';
 import type { NodePath } from '@babel/core';
 import type {
   CompileContext,
   CompileMode,
-  DeclarationRegistry,
   ImportRegistry,
   PluginOptions,
   TemplateRegistry,
@@ -23,7 +22,6 @@ const HYDRATE_IMPORT_REMAPS: Record<string, string> = {
   patchStyle: 'patchStyleHydrate',
 };
 
-// ===== Import Registry =====
 class ImportRegistryImpl implements ImportRegistry {
   private imports = new Map<string, t.Identifier>();
   private mode: CompileMode;
@@ -34,11 +32,8 @@ class ImportRegistryImpl implements ImportRegistry {
 
   get(name: string): t.Identifier {
     const importedName = this.mode === 'hydrate' ? (HYDRATE_IMPORT_REMAPS[name] ?? name) : name;
-    if (this.imports.has(importedName)) {
-      return this.imports.get(importedName)!;
-    }
-
-    // Generate identifier with $ suffix to match expected format: _signal$, _computed$, etc.
+    const existing = this.imports.get(importedName);
+    if (existing) return existing;
     const id = t.identifier(`_${importedName}$`);
     this.imports.set(importedName, id);
     return id;
@@ -54,11 +49,11 @@ class ImportRegistryImpl implements ImportRegistry {
   }
 }
 
-// ===== Template Registry =====
 class TemplateRegistryImpl implements TemplateRegistry {
   private templates: Array<{ id: t.Identifier; html: string; svg: boolean }> = [];
   private templateArrays: Array<{ id: string; parts: string[] }> = [];
   private htmlMap = new Map<string, t.Identifier>();
+  private partsMap = new Map<string, string>();
   private programPath: NodePath<t.Program>;
   private imports?: ImportRegistry;
 
@@ -69,23 +64,19 @@ class TemplateRegistryImpl implements TemplateRegistry {
 
   register(html: string, isSVG: boolean): t.Identifier {
     this.imports?.get('template');
-    if (this.htmlMap.has(html)) {
-      return this.htmlMap.get(html)!;
-    }
-
+    const key = `${isSVG ? '1' : '0'}:${html}`;
+    const existing = this.htmlMap.get(key);
+    if (existing) return existing;
     const id = this.programPath.scope.generateUidIdentifier('t$');
     this.templates.push({ id, html, svg: isSVG });
-    this.htmlMap.set(html, id);
+    this.htmlMap.set(key, id);
     return id;
   }
 
-  private partsMap = new Map<string, string>();
-
   add(parts: string[]): string {
     const key = parts.join('\0');
-    if (this.partsMap.has(key)) {
-      return this.partsMap.get(key)!;
-    }
+    const existing = this.partsMap.get(key);
+    if (existing) return existing;
     const uid = this.programPath.scope.generateUidIdentifier('tmpl');
     // eslint-disable-next-line regexp/no-super-linear-backtracking
     const match = uid.name.match(/^(.+?)(\d+)$/);
@@ -104,7 +95,6 @@ class TemplateRegistryImpl implements TemplateRegistry {
   }
 }
 
-// ===== UID Generator =====
 class UIDGeneratorImpl implements UIDGenerator {
   private programPath: NodePath<t.Program>;
 
@@ -117,27 +107,12 @@ class UIDGeneratorImpl implements UIDGenerator {
   }
 }
 
-// ===== Declaration Registry =====
-class DeclarationRegistryImpl implements DeclarationRegistry {
-  private declarations: t.Statement[] = [];
-
-  add(decl: t.Statement): void {
-    this.declarations.push(decl);
-  }
-
-  getAll(): t.Statement[] {
-    return this.declarations;
-  }
-}
-
-// ===== Context Factory =====
 export function createContext(
   programPath: NodePath<t.Program>,
   filename: string,
   options: PluginOptions,
 ): CompileContext {
   const mode: CompileMode = options.mode || 'client';
-
   const imports = new ImportRegistryImpl(programPath, mode);
   return {
     filename,
@@ -147,8 +122,6 @@ export function createContext(
     imports,
     templates: new TemplateRegistryImpl(programPath, imports),
     uids: new UIDGeneratorImpl(programPath),
-    hoisted: new Map(),
     delegatedEvents: new Set(),
-    declarations: new DeclarationRegistryImpl(),
   };
 }

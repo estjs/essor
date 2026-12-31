@@ -1,6 +1,5 @@
-import { type Signal, signal } from '@estjs/signals';
-import { inject } from '../provide';
-import { onCleanup } from '../scope';
+import { type Signal, batch, signal } from '@estjs/signals';
+import { inject, onCleanup } from '../scope';
 import { SuspenseContext } from './Suspense';
 import type { SuspenseContextType } from './Suspense';
 
@@ -53,35 +52,45 @@ export function createResource<T>(
 
   let fetchId = 0;
   let controller: AbortController | null = null;
+  let activeRelease: (() => void) | null = null;
   const suspenseContext = inject<SuspenseContextType | null>(SuspenseContext, null);
 
+  const releaseSuspense = (): void => {
+    if (!activeRelease) return;
+    const release = activeRelease;
+    activeRelease = null;
+    release();
+  };
+
   const applyReady = (result: T): void => {
-    value.value = result;
-    state.value = 'ready';
-    loading.value = false;
-    error.value = null;
+    batch(() => {
+      value.value = result;
+      state.value = 'ready';
+      loading.value = false;
+      error.value = null;
+    });
   };
 
   const applyError = (raw: unknown): void => {
-    error.value = raw instanceof Error ? raw : new Error(String(raw));
-    state.value = 'errored';
-    loading.value = false;
+    batch(() => {
+      error.value = raw instanceof Error ? raw : new Error(String(raw));
+      state.value = 'errored';
+      loading.value = false;
+    });
   };
 
-  /**
-   * Core fetch logic.
-   * Aborts any previous in-flight request, creates a fresh AbortController,
-   * and registers with Suspense (if available) via a single `register(promise)` call.
-   */
   const doFetch = async (): Promise<void> => {
     const id = ++fetchId;
 
+    releaseSuspense();
     controller?.abort();
     controller = new AbortController();
 
-    loading.value = true;
-    state.value = 'pending';
-    error.value = null;
+    batch(() => {
+      loading.value = true;
+      state.value = 'pending';
+      error.value = null;
+    });
 
     let promise: Promise<T>;
     try {
@@ -93,15 +102,18 @@ export function createResource<T>(
 
     // Single Suspense registration per fetch cycle.
     // The promise settling naturally drives Suspense back to content.
-    suspenseContext?.register(promise);
+    const release = suspenseContext?.register(promise) ?? null;
+    activeRelease = release;
 
     try {
       const result = await promise;
+      if (activeRelease === release) activeRelease = null;
       // Only update if this is still the latest fetch
       if (id === fetchId) {
         applyReady(result);
       }
     } catch (error_) {
+      if (activeRelease === release) activeRelease = null;
       // Stale fetch — ignore entirely
       if (id !== fetchId) return;
 
@@ -120,6 +132,7 @@ export function createResource<T>(
   // Abort in-flight request when the owning scope is disposed (component unmount)
   onCleanup(() => {
     fetchId++;
+    releaseSuspense();
     controller?.abort();
     controller = null;
   });
@@ -130,7 +143,13 @@ export function createResource<T>(
   resource.state = state;
 
   const actions: ResourceActions<T> = {
-    mutate: (newValue: T) => applyReady(newValue),
+    mutate: (newValue: T) => {
+      fetchId++;
+      releaseSuspense();
+      controller?.abort();
+      controller = null;
+      applyReady(newValue);
+    },
     refetch: () => doFetch(),
   };
 

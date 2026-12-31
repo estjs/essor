@@ -13,7 +13,7 @@ import {
  * @param componentFn - Component function to mount
  * @param container - Container element to mount into
  */
-import { insert } from '../src/dom';
+import { insert } from '../src/insert';
 
 export function createContext(parent: Scope | null = null): Scope {
   return createScope(parent ?? getActiveScope());

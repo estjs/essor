@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computed,
   effect,
+  isMarkedRaw,
   isProxy,
   isReactive,
   isShallow,
@@ -12,9 +13,8 @@ import {
   signal,
   toRaw,
 } from '../src';
-import { signalsFlags } from '../src/constants';
-import { targetMap } from '../src/dep';
-import { markRaw } from '../src/reactive';
+import { SignalFlags } from '../src/graph';
+import { markRaw, targetMap } from '../src/reactive';
 
 /**
  * The reactive suite is organized by observable behavior: object/property
@@ -761,25 +761,25 @@ describe('reactive - primitive and non-object inputs', () => {
 // Identity
 
 describe('isReactive', () => {
-  it('uses signalsFlags for reactive and shallow type guards', () => {
-    const flaggedReactive = { [signalsFlags.IS_REACTIVE]: true };
-    const flaggedShallow = { [signalsFlags.IS_SHALLOW]: true };
+  it('uses SignalFlags for reactive and shallow type guards', () => {
+    const flaggedReactive = { [SignalFlags.IS_REACTIVE]: true };
+    const flaggedShallow = { [SignalFlags.IS_SHALLOW]: true };
 
     expect(isReactive(flaggedReactive)).toBe(true);
     expect(isShallow(flaggedShallow)).toBe(true);
   });
 
-  it('exposes raw, reactive, and shallow state through signalsFlags', () => {
+  it('exposes raw, reactive, and shallow state through SignalFlags', () => {
     const raw = { nested: { value: 1 } };
     const deep = reactive(raw) as unknown as Record<PropertyKey, unknown>;
     const shallow = shallowReactive(raw) as unknown as Record<PropertyKey, unknown>;
 
-    expect(deep[signalsFlags.IS_REACTIVE]).toBe(true);
-    expect(deep[signalsFlags.IS_SHALLOW]).toBe(false);
-    expect(deep[signalsFlags.RAW]).toBe(raw);
-    expect(shallow[signalsFlags.IS_REACTIVE]).toBe(true);
-    expect(shallow[signalsFlags.IS_SHALLOW]).toBe(true);
-    expect(shallow[signalsFlags.RAW]).toBe(raw);
+    expect(deep[SignalFlags.IS_REACTIVE]).toBe(true);
+    expect(deep[SignalFlags.IS_SHALLOW]).toBe(false);
+    expect(deep[SignalFlags.RAW]).toBe(raw);
+    expect(shallow[SignalFlags.IS_REACTIVE]).toBe(true);
+    expect(shallow[SignalFlags.IS_SHALLOW]).toBe(true);
+    expect(shallow[SignalFlags.RAW]).toBe(raw);
     expect(isShallow(shallow)).toBe(true);
     expect(isShallow(deep)).toBe(false);
     expect(toRaw(deep)).toBe(raw);
@@ -861,7 +861,7 @@ describe('reactive object contracts', () => {
     runner();
   });
 
-  it('reads reactive identity from inherited signalsFlags', () => {
+  it('reads reactive identity from inherited SignalFlags', () => {
     const parent = reactive({ value: 0 });
     const rawChild = Object.create(parent) as { value: number };
 
@@ -3675,7 +3675,6 @@ describe('reactivity/reactive', () => {
     expect(dummy).toBe(false);
   });
 
-  // #8647
   it('observing Set with reactive initial value', () => {
     const observed = reactive({});
     const observedSet = reactive(new Set([observed]));
@@ -3768,7 +3767,6 @@ describe('reactivity/reactive', () => {
     expect(original.bar).toBe(original2);
   });
 
-  // #1246
   it('mutation on objects using reactive as prototype should not trigger', () => {
     const observed = reactive({ foo: 1 });
     const original = Object.create(observed);
@@ -3885,6 +3883,14 @@ describe('reactivity/reactive', () => {
     expect(isReactive(obj.bar)).toBe(false);
   });
 
+  it('reports markRaw state without coercing primitive values', () => {
+    const raw = markRaw({ value: 1 });
+    expect(isMarkedRaw(raw)).toBe(true);
+    expect(isMarkedRaw({ value: 1 })).toBe(false);
+    expect(isMarkedRaw(null)).toBe(false);
+    expect(isMarkedRaw(0)).toBe(false);
+  });
+
   it('markRaw should skip non-extensible objects', () => {
     const obj = Object.seal({ foo: 1 });
     expect(() => markRaw(obj)).not.toThrowError();
@@ -3953,7 +3959,6 @@ describe('reactivity/reactive', () => {
     expect(dummy).toBe(false);
   });
 
-  // #11696
   it('should use correct receiver on set handler for refs', () => {
     const a = reactive(signal(1));
     effect(() => a.value);
@@ -3962,7 +3967,6 @@ describe('reactivity/reactive', () => {
     }).not.toThrow();
   });
 
-  // #11979
   it('should release property Dep instance if it no longer has subscribers', () => {
     const obj = { x: 1 };
     const a = reactive(obj);
@@ -4032,5 +4036,31 @@ describe('edge cases', () => {
     effect(() => fn(outer.get('x')));
     inner.set('x', 1);
     expect(fn).toHaveBeenLastCalledWith(1);
+  });
+
+  it('batches notifications for sort, reverse, fill, and copyWithin', () => {
+    const arr = reactive([5, 3, 1, 4, 2]);
+    let runs = 0;
+    effect(() => {
+      void [...arr];
+      runs++;
+    });
+    expect(runs).toBe(1);
+
+    arr.sort((a, b) => a - b);
+    expect(runs).toBe(2);
+    expect([...arr]).toEqual([1, 2, 3, 4, 5]);
+
+    arr.reverse();
+    expect(runs).toBe(3);
+    expect([...arr]).toEqual([5, 4, 3, 2, 1]);
+
+    arr.fill(0, 1, 4);
+    expect(runs).toBe(4);
+    expect([...arr]).toEqual([5, 0, 0, 0, 1]);
+
+    arr.copyWithin(0, 3, 5);
+    expect(runs).toBe(5);
+    expect([...arr]).toEqual([0, 1, 0, 0, 1]);
   });
 });

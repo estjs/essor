@@ -161,4 +161,4 @@ if (data.error.value) {
 
 ## 相关 API
 
-- [Suspense](../components/Suspense.md) - 处理异步加载状态
+- [Suspense](../components/suspense.md) - 处理异步加载状态

@@ -9,7 +9,7 @@ Demonstrated APIs (docs: [Async SSR](../../docs/en/server/streaming.md), [SSR Co
 - `<Suspense fallback>` — on the server the fallback never ships, because data resolves before serialization
 - `hydrate()` — client reuses the server-rendered DOM
 
-> **Trade-off:** the whole page is awaited before a single byte is sent — TTFB equals the slowest data source. True streaming (`renderToStream`) is not implemented yet; see the roadmap section in [docs/en/server/streaming.md](../../docs/en/server/streaming.md).
+> **Trade-off:** the default `/` page is awaited before a single byte is sent — TTFB equals the slowest data source. The same server also exposes `/stream`, a browser-visible `renderToStream` Suspense boundary that sends its shell and replacement script separately. Essor also exposes `renderToWebStream` for Web Streams hosts. See [server rendering and streaming](../../docs/en/server/streaming.md) for the streaming contract.
 
 ## Run
 
@@ -46,6 +46,14 @@ function ClientRoot() {
 
 hydrate(ClientRoot, '#app');
 ```
+
+### Browser streaming boundary
+
+Open `/stream` while the development or production server is running to see the
+fallback arrive in the initial shell and be replaced by the resolved boundary
+from a later stream chunk. This route deliberately creates a fresh lazy loader
+per request, so the browser test observes an actual pending Suspense boundary
+rather than a warmed process-level cache.
 
 ### Why the async root lives in the entry, not in `App`
 

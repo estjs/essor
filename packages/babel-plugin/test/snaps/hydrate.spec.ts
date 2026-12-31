@@ -42,10 +42,9 @@ describe('jsx hydrate transform', () => {
     (tag) => {
       const output = transformCode(`const element = <${tag}>A{first}B{second}</${tag}>;`);
 
-      expect(output.match(/_insertTextContent\$\(/g)).toHaveLength(1);
+      expect(output.match(/_insertText\$\(/g)).toHaveLength(1);
       expect(output).not.toContain('<!>');
-      expect(output).not.toContain('_hydrationMarker$(');
-      expect(output).not.toContain('_hydrationRange$(');
+      expect(output).not.toContain('_getNextMarker$(');
       expect(output).not.toContain('_insert$(');
     },
   );
@@ -56,45 +55,45 @@ describe('jsx hydrate transform', () => {
     );
   });
 
-  it('passes matching range ownership for comment, element, and tail boundaries', () => {
+  it('uses single-marker getNextMarker for bounded dynamic slots and omits markers for sole tail', () => {
     const comment = transformCode('const element = <div>{value}text</div>');
     const element = transformCode('const element = <div>{value}<span>right</span></div>');
     const tail = transformCode('const element = <div><span>left</span>{value}</div>');
 
-    expect(comment).toContain('_hydrationRange$(_el$, 0, "comment")');
-    expect(comment).toMatch(/_insert\$\(_el\$, \(\) => value, _hk\$, _hr\$\d*\)/);
-    expect(element).toContain('_hydrationRange$(_el$, 0, "element")');
-    expect(element).toMatch(/_insert\$\(_el\$, \(\) => value, _hk\$, _hr\$\d*\)/);
-    expect(tail).toContain('_hydrationRange$(_el$, 0, "tail")');
-    expect(tail).toMatch(/_insert\$\(_el\$, \(\) => value, undefined, _hr\$\d*\)/);
+    expect(comment).toContain('_getNextMarker$(');
+    expect(comment).toMatch(/_insert\$\(_el\$, \(\) => value, _m\$, _i\$\)/);
+    expect(element).toContain('_getNextMarker$(');
+    expect(element).toMatch(/_insert\$\(_el\$, \(\) => value, _m\$, _i\$\)/);
+    expect(tail).not.toContain('_getNextMarker$(');
+    expect(tail).toContain('_insert$(_el$, () => value)');
   });
 
-  it('looks up range ownership from the dynamic child actual parent', () => {
+  it('looks up markers from the dynamic child actual parent', () => {
     const output = transformCode('const element = <main><section>{value}text</section></main>');
 
-    expect(output).toContain('_hydrationRange$(_n$, 0, "comment")');
-    expect(output).not.toContain('_hydrationRange$(_el$, 0, "comment")');
+    expect(output).toContain('_child$(_n$)');
+    expect(output).toContain('_getNextMarker$(');
+    expect(output).toContain('_insert$(_n$, () => value');
   });
 
-  it('keeps range ownership slots distinct within one parent', () => {
+  it('advances successive marked slots off the previous end marker', () => {
     const output = transformCode('const element = <div>{first}x{second}y</div>');
 
-    expect(output).toContain('_hydrationRange$(_el$, 0, "comment")');
-    expect(output).toContain('_hydrationRange$(_el$, 1, "comment")');
-    expect(output).toMatch(/_insert\$\(_el\$, \(\) => first, _hk\$, _hr\$\)/);
-    expect(output).toMatch(/_insert\$\(_el\$, \(\) => second, _hk\$2, _hr\$2\)/);
+    expect(output).toContain('const [_m$, _i$] = _getNextMarker$(_n$)');
+    expect(output).toContain('_next$(_m$, 2)');
+    expect(output).toContain('const [_m$2, _i$2] = _getNextMarker$(_n$2)');
+    expect(output).toContain('_insert$(_el$, () => first, _m$, _i$)');
+    expect(output).toContain('_insert$(_el$, () => second, _m$2, _i$2)');
   });
 
-  it('passes tail range ownership through the IRFor insert branch', () => {
+  it('emits plain insert() for sole For child without range lookups', () => {
     const output = transformCodeWithFor(
       'const element = <ul>{items.map(item => <li>{item}</li>)}</ul>',
     );
 
     expect(output).toContain('For as _For$');
-    expect(output).toContain('_hydrationRange$(_el$, 0, "tail")');
-    expect(output).toMatch(
-      /_insert\$\(_el\$, _createComponent\$\(_For\$,[\s\S]*?\}\), undefined, _hr\$\);/,
-    );
+    expect(output).not.toContain('_getNextMarker$(');
+    expect(output).toMatch(/_insert\$\(_el\$, _createComponent\$\(_For\$,[\s\S]*?\}\)\);/);
   });
 
   it('transforms JSX element with boolean attribute', () => {
@@ -256,13 +255,11 @@ describe('jsx hydrate transform', () => {
     `;
     const output = transformCode(inputCode);
 
-    expect(output).toContain('_hydrationAnchor$(_el$, 0)');
-    expect(output).toContain('<form data-hk-idx=\\"0\\">');
-    expect(output).not.toContain('const _n$ = _child$(_el$)');
-    expect(output).toMatchSnapshot();
+    expect(output).toContain('_getNextMarker$(');
+    expect(output).not.toContain('data-hk-idx');
   });
 
-  it('preserves markerless dynamic anchors for later sibling navigation', () => {
+  it('advances past marked dynamic slots for later sibling navigation', () => {
     const inputCode = `
       const element = (
         <div>
@@ -278,12 +275,11 @@ describe('jsx hydrate transform', () => {
     `;
     const output = transformCode(inputCode);
 
-    expect(output).toContain('_hydrationAnchor$(_el$, 0)');
-    expect(output).toContain('const _n$ = _next$(_hk$');
-    expect(output).not.toContain('const _n$ = _nthChild$(_el$, 1)');
+    expect(output).toContain('_getNextMarker$(');
+    expect(output).toContain('const _n$2 = _next$(_m$');
   });
 
-  it('uses an internal hydration anchor attribute without colliding with user data-idx', () => {
+  it('never collides with user data-idx attribute', () => {
     const inputCode = `
       const element = (
         <div>
@@ -296,12 +292,11 @@ describe('jsx hydrate transform', () => {
     `;
     const output = transformCode(inputCode);
 
-    expect(output).toContain('data-idx=\\"row\\" data-hk-idx=\\"0\\"');
-    expect(output).not.toContain('data-idx=\\"row\\" data-idx=\\"0\\"');
-    expect(output).toContain('_hydrationAnchor$(_el$, 0)');
+    expect(output).toContain('data-idx=\\"row\\"');
+    expect(output).not.toContain('data-hk-idx');
   });
 
-  it('omits dynamic comment anchors when a stable static sibling can anchor hydration', () => {
+  it('emits getNextMarker for dynamic component before static sibling', () => {
     const inputCode = `
       const element = (
         <div>
@@ -315,9 +310,7 @@ describe('jsx hydrate transform', () => {
     const output = transformCode(inputCode);
 
     expect(output).toContain('_insert$(_el$, _createComponent$(Feedback');
-    expect(output).toContain('_hydrationAnchor$(_el$, 0)');
-    expect(output).not.toContain('_hydrationMarker$(_el$, 0)');
-    expect(output).not.toContain('<!><form>');
+    expect(output).toContain('_getNextMarker$(');
   });
 
   it('omits trailing dynamic comment anchors during hydration', () => {
@@ -331,9 +324,8 @@ describe('jsx hydrate transform', () => {
     `;
     const output = transformCode(inputCode);
 
-    expect(output).toContain('_hydrationRange$(_el$, 0, "tail")');
-    expect(output).toContain('_insert$(_el$, () => footer, undefined, _hr$)');
-    expect(output).not.toContain('_hydrationMarker$(_el$, 0)');
+    expect(output).toContain('_insert$(_el$, () => footer)');
+    expect(output).not.toContain('_getNextMarker$(');
     expect(output).not.toContain('<!></div>');
   });
 

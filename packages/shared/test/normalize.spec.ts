@@ -1,5 +1,11 @@
 import { describe, it } from 'vitest';
-import { normalizeClassName, normalizeStyle, parseStyleString, styleToString } from '../src';
+import {
+  formatCssPropName,
+  normalizeClassName,
+  normalizeStyle,
+  parseStyleString,
+  styleToString,
+} from '../src';
 
 describe('normalizeStyle', () => {
   it('normalizes string style', () => {
@@ -96,7 +102,7 @@ describe('normalizeStyle', () => {
       margin: '0',
       padding: '4px',
     });
-    expect(styleToString(normalized)).toBe('color:red;font-size:14px;margin:0;padding:4px;');
+    expect(styleToString(normalized)).toBe('color:red;font-size:14px;margin:0;padding:4px');
   });
 });
 
@@ -165,15 +171,23 @@ describe('parseStyleString', () => {
       'font-size': '14px',
     });
   });
+
+  it('handles escaped characters inside and outside quotes', () => {
+    expect(parseStyleString('content: "a\\"b;c"; --esc: a\\;b; color: red')).toEqual({
+      'content': '"a\\"b;c"',
+      '--esc': 'a\\;b',
+      'color': 'red',
+    });
+  });
 });
 
 describe('styleToString', () => {
   it('converts object to string', () => {
-    expect(styleToString({ color: 'red', fontSize: '14px' })).toBe('color:red;font-size:14px;');
+    expect(styleToString({ color: 'red', fontSize: '14px' })).toBe('color:red;font-size:14px');
   });
 
   it('handles CSS variables', () => {
-    expect(styleToString({ '--custom-prop': 'value' })).toBe('--custom-prop:value;');
+    expect(styleToString({ '--custom-prop': 'value' })).toBe('--custom-prop:value');
   });
 
   it('returns string as is', () => {
@@ -187,21 +201,21 @@ describe('styleToString', () => {
 
   it('skips non-string/non-number values', () => {
     // Test with object values - should be skipped
-    expect(styleToString({ color: 'red', nested: { value: 'blue' } } as any)).toBe('color:red;');
+    expect(styleToString({ color: 'red', nested: { value: 'blue' } } as any)).toBe('color:red');
     // Test with array values - should be skipped
-    expect(styleToString({ color: 'red', items: ['a', 'b'] } as any)).toBe('color:red;');
+    expect(styleToString({ color: 'red', items: ['a', 'b'] } as any)).toBe('color:red');
     // Test with boolean values - should be skipped
-    expect(styleToString({ color: 'red', active: true } as any)).toBe('color:red;');
+    expect(styleToString({ color: 'red', active: true } as any)).toBe('color:red');
     // Test with null values - should be skipped
-    expect(styleToString({ color: 'red', empty: null } as any)).toBe('color:red;');
+    expect(styleToString({ color: 'red', empty: null } as any)).toBe('color:red');
     // Test with undefined values - should be skipped
-    expect(styleToString({ color: 'red', missing: undefined } as any)).toBe('color:red;');
+    expect(styleToString({ color: 'red', missing: undefined } as any)).toBe('color:red');
     // Test with function values - should be skipped
-    expect(styleToString({ color: 'red', fn: () => {} } as any)).toBe('color:red;');
+    expect(styleToString({ color: 'red', fn: () => {} } as any)).toBe('color:red');
   });
 
   it('handles numeric values', () => {
-    expect(styleToString({ zIndex: 100, opacity: 0.5 })).toBe('z-index:100;opacity:0.5;');
+    expect(styleToString({ zIndex: 100, opacity: 0.5 })).toBe('z-index:100;opacity:0.5');
   });
 });
 
@@ -248,5 +262,23 @@ describe('normalizeClassName', () => {
   it('trims whitespace from string input', () => {
     expect(normalizeClassName('  foo  ')).toBe('foo');
     expect(normalizeClassName('  foo bar  ')).toBe('foo bar');
+  });
+
+  it('ignores booleans so conditional class arrays never emit literal false/true', () => {
+    expect(normalizeClassName(false)).toBe('');
+    expect(normalizeClassName(true)).toBe('');
+    expect(normalizeClassName([false, true, 'active'])).toBe('active');
+  });
+
+  it('formats vendor-prefixed camelCase CSS properties with a leading hyphen', () => {
+    expect(formatCssPropName('WebkitTransform')).toBe('-webkit-transform');
+    expect(formatCssPropName('MozAppearance')).toBe('-moz-appearance');
+    expect(formatCssPropName('--customVar')).toBe('--customVar');
+    expect(styleToString({ WebkitTransform: 'scale(1)' })).toBe('-webkit-transform:scale(1)');
+  });
+
+  it('returns empty string for unsupported runtime values like symbols and functions', () => {
+    expect(normalizeClassName(Symbol('cls'))).toBe('');
+    expect(normalizeClassName(() => 'cls')).toBe('');
   });
 });

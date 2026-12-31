@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@estjs/signals';
 import { bindElement } from '../src/binding';
 import { addEventListener } from '../src/events';
-import { beginHydration, endHydration, markNodeHydrated } from '../src/hydration';
+import { beginHydration, endHydration } from '../src/hydration/hydrate';
+import { markNodeHydrated } from '../src/hydration/state';
 import {
   cleanupContext,
   createContext,
@@ -928,6 +929,57 @@ describe('binding utilities', () => {
         expect(writes).toBe(0);
         endHydration();
         dispose();
+      });
+
+      it('preserves dirty checkbox, textarea, and select state edited before hydration', () => {
+        container.innerHTML =
+          '<input type="checkbox"><textarea>default</textarea><select><option value="a" selected>A</option><option value="b">B</option></select>';
+        const checkbox = container.querySelector('input')!;
+        const textarea = container.querySelector('textarea')!;
+        const select = container.querySelector('select')!;
+
+        checkbox.checked = true;
+        textarea.value = 'edited';
+        select.options[1].selected = true;
+
+        const checkedModel = signal(false);
+        const textModel = signal('default');
+        const selectModel = signal('a');
+
+        beginHydration(container);
+        markNodeHydrated(container);
+        const d1 = bindElement(
+          checkbox,
+          'checked',
+          () => checkedModel.value,
+          (v) => {
+            checkedModel.value = v as boolean;
+          },
+        );
+        const d2 = bindElement(
+          textarea,
+          'value',
+          () => textModel.value,
+          (v) => {
+            textModel.value = v as string;
+          },
+        );
+        const d3 = bindElement(
+          select,
+          'value',
+          () => selectModel.value,
+          (v) => {
+            selectModel.value = v as string;
+          },
+        );
+        endHydration();
+
+        expect(checkedModel.value).toBe(true);
+        expect(textModel.value).toBe('edited');
+        expect(selectModel.value).toBe('b');
+        d1();
+        d2();
+        d3();
       });
     });
   });

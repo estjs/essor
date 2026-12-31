@@ -8,18 +8,21 @@ Essor 是一个基于细粒度响应式信号的前端框架，采用 JSX 语法
 
 ```bash
 npm install essor
+npm install -D unplugin-essor
 ```
 
 ### 使用 pnpm
 
 ```bash
 pnpm add essor
+pnpm add -D unplugin-essor
 ```
 
 ### 使用 yarn
 
 ```bash
 yarn add essor
+yarn add -D unplugin-essor
 ```
 
 ## 配置构建工具
@@ -53,8 +56,6 @@ export default defineConfig({
 创建一个计数器组件：
 
 ```tsx
-import { signal } from 'essor';
-
 function Counter() {
   let $count = 0;
 
@@ -69,7 +70,7 @@ function Counter() {
 export default Counter;
 ```
 
-注意：以 `$` 开头的变量会被编译器自动转换为响应式信号。
+注意：以 `$` 开头的变量会被编译器自动转换为响应式信号，无需手动导入 `signal()`。
 
 ## 挂载应用
 
@@ -84,7 +85,7 @@ createApp(App, '#app');
 
 ```tsx
 function Form() {
-  const $name = '';
+  let $name = '';
 
   return (
     <div>
@@ -115,6 +116,10 @@ function TodoList() {
   );
 }
 ```
+
+## 事件处理
+
+使用 `onClick`、`onInput` 等 JSX 事件属性。Essor 会在适合时委托普通 DOM 事件，并在组件 scope 销毁时移除监听器。需要原生监听时，请在 `onMount` 中注册并返回清理函数。
 
 ## 下一步
 

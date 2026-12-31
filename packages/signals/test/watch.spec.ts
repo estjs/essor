@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   EffectScope,
-  type WatchOptions,
   batch,
   computed,
+  effect,
   effectScope,
+  isSignal,
   nextTick,
   reactive,
   signal,
   watch,
 } from '../src';
-import { signalsFlags } from '../src/constants';
-import { WatchErrorCodes, getCurrentWatcher, onWatcherCleanup, traverse } from '../src/watch';
+import { SignalFlags } from '../src/graph';
+import { getCurrentWatcher, onWatcherCleanup, traverse } from '../src/watch';
 import type { Signal } from '../src/signal';
 
 describe('watch', () => {
@@ -685,96 +686,6 @@ describe('watch (core options)', () => {
     expect(dummy).toBe(1);
   });
 
-  it('call option with error handling', () => {
-    const onError = vi.fn();
-    const call: WatchOptions['call'] = function call(fn, type, args) {
-      if (Array.isArray(fn)) {
-        fn.forEach((f) => call(f, type, args));
-        return;
-      }
-      try {
-        fn(...(args ?? []));
-      } catch (error) {
-        onError(error, type);
-      }
-    };
-
-    watch(
-      () => {
-        throw 'oops in effect';
-      },
-      null,
-      { call },
-    );
-
-    const source = signal(0);
-    const effect = watch(
-      source,
-      () => {
-        onWatcherCleanup(() => {
-          throw 'oops in cleanup';
-        });
-        throw 'oops in watch';
-      },
-      { call },
-    );
-
-    expect(onError.mock.calls.length).toBe(1);
-    expect(onError.mock.calls[0]).toMatchObject(['oops in effect', WatchErrorCodes.WATCH_CALLBACK]);
-
-    source.value++;
-    expect(onError.mock.calls.length).toBe(2);
-    expect(onError.mock.calls[1]).toMatchObject(['oops in watch', WatchErrorCodes.WATCH_CALLBACK]);
-
-    effect!.stop();
-    source.value++;
-    expect(onError.mock.calls.length).toBe(3);
-    expect(onError.mock.calls[2]).toMatchObject(['oops in cleanup', WatchErrorCodes.WATCH_CLEANUP]);
-  });
-
-  it('call option with async error handling', async () => {
-    const onError = vi.fn();
-    const call: WatchOptions['call'] = function call(fn, type, args) {
-      if (Array.isArray(fn)) {
-        fn.forEach((f) => call(f, type, args));
-        return;
-      }
-      fn(...(args ?? [])).catch((error: unknown) => {
-        onError(error);
-      });
-    };
-
-    const source1 = signal(0);
-    watch(
-      source1,
-      // eslint-disable-next-line require-await
-      async () => {
-        throw 'oops in watch';
-      },
-      { call },
-    );
-
-    source1.value++;
-    await Promise.resolve();
-    expect(onError.mock.calls.length).toBe(1);
-    expect(onError.mock.calls[0]).toMatchObject(['oops in watch']);
-
-    const source2 = signal(0);
-    watch(
-      source2,
-      // eslint-disable-next-line require-await
-      async () => {
-        throw 'oops in once watch';
-      },
-      { call, once: true },
-    );
-
-    source2.value++;
-    await Promise.resolve();
-    expect(onError.mock.calls.length).toBe(2);
-    expect(onError.mock.calls[1]).toMatchObject(['oops in once watch']);
-  });
-
   it('watch with onWatcherCleanup', () => {
     let dummy = 0;
     let source: Signal<number>;
@@ -822,7 +733,6 @@ describe('watch (core options)', () => {
     expect(dummy).toBe(1);
   });
 
-  // #12033
   it('recursive sync watcher on computed', () => {
     const r = signal(0);
     const c = computed(() => r.value);
@@ -981,7 +891,7 @@ describe('edge cases', () => {
     obj.self = obj;
     expect(traverse(obj)).toBe(obj);
     expect(traverse(1)).toBe(1);
-    expect(traverse({ [signalsFlags.SKIP]: true })).toBeDefined();
+    expect(traverse({ [SignalFlags.SKIP]: true })).toBeDefined();
   });
 
   it('multi-source immediate passes empty oldValue array', () => {
@@ -989,5 +899,86 @@ describe('edge cases', () => {
     const cb = vi.fn();
     watch([s], cb, { immediate: true });
     expect(cb.mock.calls[0][1]).toEqual([]);
+  });
+
+  it('multi-source watch applies numeric deep depth per source, not to the outer array', () => {
+    const state = reactive({ a: 1, nested: { b: 1 } });
+    const cb = vi.fn();
+    const stop = watch([state], cb, { deep: 1 });
+    state.a = 2;
+    expect(cb).toHaveBeenCalledTimes(1);
+    state.nested.b = 2;
+    expect(cb).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('isSignal on a reactive object does not register a spurious dependency', () => {
+    const obj = reactive<Record<string, unknown>>({ count: 0 });
+    let runs = 0;
+    const stop = effect(() => {
+      runs++;
+      expect(isSignal(obj)).toBe(false);
+    });
+    expect(runs).toBe(1);
+    obj.__isSignals__ = true;
+    expect(runs).toBe(1);
+    stop();
+  });
+
+  it('supports watch(effectFn, options) shorthand and cleans up on initial error', () => {
+    const s = signal(1);
+    const seen: number[] = [];
+    const stop = watch(
+      () => {
+        seen.push(s.value);
+      },
+      { flush: 'sync' },
+    );
+    expect(seen).toEqual([1]);
+    s.value = 2;
+    expect(seen).toEqual([1, 2]);
+    stop();
+
+    expect(() =>
+      watch(() => {
+        throw new Error('initial boom');
+      }),
+    ).toThrow('initial boom');
+  });
+
+  it('once callback failure still stops watcher and preserves error', () => {
+    const s = signal(0);
+    const seen: number[] = [];
+    expect(() => {
+      watch(
+        s,
+        (v) => {
+          seen.push(v);
+          throw new Error('once boom');
+        },
+        { immediate: true, once: true },
+      );
+    }).toThrow('once boom');
+    s.value = 1;
+    expect(seen).toEqual([0]);
+  });
+
+  it('does not leak signal reads inside a watch callback to an outer active effect', () => {
+    const triggerSig = signal(0);
+    const leakedSig = signal(0);
+    const outerRuns = vi.fn();
+
+    watch(triggerSig, () => {
+      void leakedSig.value;
+    });
+
+    effect(() => {
+      outerRuns();
+      triggerSig.value = 1;
+    });
+
+    expect(outerRuns).toHaveBeenCalledTimes(1);
+    leakedSig.value++;
+    expect(outerRuns).toHaveBeenCalledTimes(1);
   });
 });

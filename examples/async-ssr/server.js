@@ -1,6 +1,6 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createServer } from 'node:http';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -87,13 +87,42 @@ function tryServeStatic(req, res) {
 
   const filePath = join(clientDir, urlPath);
   // Guard against path traversal outside the client output dir.
-  if (!filePath.startsWith(clientDir)) return false;
+  const relativePath = relative(clientDir, filePath);
+  if (isAbsolute(relativePath) || relativePath === '..' || relativePath.startsWith(`..${sep}`)) {
+    return false;
+  }
   if (!existsSync(filePath) || !statSync(filePath).isFile()) return false;
 
   const type = MIME[extname(filePath)] || 'application/octet-stream';
   res.writeHead(200, { 'Content-Type': type });
   createReadStream(filePath).pipe(res);
   return true;
+}
+
+function waitForDrain(res, signal) {
+  if (signal.aborted || res.destroyed || res.writableEnded) return Promise.resolve(false);
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      res.off('drain', onDrain);
+      res.off('close', onClose);
+      res.off('error', onError);
+      signal.removeEventListener('abort', onAbort);
+    };
+    const finish = (value, error) => {
+      cleanup();
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const onDrain = () => finish(true);
+    const onClose = () => finish(false);
+    const onError = (error) => finish(false, error);
+    const onAbort = () => finish(false);
+    res.once('drain', onDrain);
+    res.once('close', onClose);
+    res.once('error', onError);
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted || res.destroyed || res.writableEnded) onAbort();
+  });
 }
 
 // --- Async SSR request handler -------------------------------------------------
@@ -103,16 +132,42 @@ async function handleRequest(req, res) {
     const url = req.url || '/';
     let template;
     let render;
+    let renderStream;
 
     if (!isProduction) {
       // Dev: read the raw template, let Vite transform it (HMR client, etc.),
       // then compile the server entry on the fly.
       template = readFileSync(resolve(__dirname, 'index.html'), 'utf-8');
       template = await vite.transformIndexHtml(url, template);
-      ({ render } = await vite.ssrLoadModule('/src/entry-server.tsx'));
+      ({ render, renderStream } = await vite.ssrLoadModule('/src/entry-server.tsx'));
     } else {
       template = readFileSync(resolve(clientDir, 'index.html'), 'utf-8');
-      ({ render } = await import(serverEntry));
+      ({ render, renderStream } = await import(serverEntry));
+    }
+
+    if (new URL(url, 'http://essor.local').pathname === '/stream') {
+      const controller = new AbortController();
+      const abort = () => {
+        if (!res.writableEnded) controller.abort();
+      };
+      req.once('aborted', abort);
+      res.once('close', abort);
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Transfer-Encoding': 'chunked',
+      });
+      try {
+        for await (const chunk of renderStream(controller.signal)) {
+          if (!res.write(chunk) && !(await waitForDrain(res, controller.signal))) return;
+        }
+        res.end();
+        console.log(`[SSR] streamed      ${url}`);
+      } finally {
+        req.off('aborted', abort);
+        res.off('close', abort);
+      }
+      return;
     }
 
     // The whole tree is awaited before anything is sent — TTFB equals the
@@ -126,7 +181,11 @@ async function handleRequest(req, res) {
   } catch (error) {
     if (!isProduction && vite) vite.ssrFixStacktrace(error);
     console.error(`SSR error: ${error.stack || error.message}`);
-    send(res, 500, 'text/plain; charset=utf-8', error.stack || error.message);
+    if (!res.headersSent && !res.writableEnded) {
+      send(res, 500, 'text/plain; charset=utf-8', error.stack || error.message);
+    } else if (!res.writableEnded) {
+      res.end();
+    }
   }
 }
 

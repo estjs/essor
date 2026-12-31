@@ -8,6 +8,8 @@ function App() {
   let $filter = 'all' as Filter;
   let $editingId = 0;
   let $editingText = '';
+  const $formNote = '';
+  const $formPriority = 0;
   const $todos = [] as { id: number; title: string; completed: boolean }[];
 
   const visibleTodos = () => {
@@ -102,6 +104,29 @@ function App() {
     <main data-test="example-root" class="page">
       <h1>TodoMVC Example</h1>
       <p class="note">A basic todo example with add, edit, filter, toggle, and clear flows.</p>
+
+      <section aria-label="Form modifiers" class="stack" data-test="form-modifiers">
+        <label>
+          <span>Trimmed note</span>
+          <input
+            data-test="modifier-trim-lazy"
+            bind:value={[$formNote, { trim: true, lazy: true }]}
+            placeholder="A note"
+          />
+        </label>
+        <label>
+          <span>Priority</span>
+          <input
+            data-test="modifier-number"
+            type="number"
+            bind:value={[$formPriority, { number: true }]}
+            min="0"
+          />
+        </label>
+        <output data-test="modifier-values">
+          {$formNote}|{$formPriority}
+        </output>
+      </section>
 
       <section class="stack">
         <label>

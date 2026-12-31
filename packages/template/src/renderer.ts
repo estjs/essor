@@ -1,52 +1,34 @@
-import { isString, warn } from '@estjs/shared';
-import { type Component, createComponent, isComponent } from './component';
-import { createScope, disposeScope, runWithScope } from './scope';
-import { insertNode } from './dom';
-import type { ComponentFn, ComponentProps } from './types';
+/**
+ * Browser application mounting (`createApp`).
+ */
 
-export { template } from './template';
+import { isString, warn } from '@estjs/shared';
+import { createComponent } from './component';
+import { insert } from './insert';
+import { createScope, disposeScope, holdMounts, releaseMounts, runWithScope } from './scope';
+import type { AnyNode, AppInstance, ComponentFn, ComponentProps } from './constants';
 
 /**
- * Create and mount an application with the specified component.
- *
- * This function initializes an application by mounting a root component
- * to a target DOM element. It handles target validation and cleanup.
- *
- * @param component - The root component function to mount.
- * @param target - CSS selector string or DOM element to mount to.
- * @returns Object with root component and unmount function.
- *
- * @example
- * ```typescript
- * const App = () => template('<div>Hello World</div>')
- * const app = createApp(App, '#root');
- *
- * // Or with DOM element
- * const container = document.getElementById('app');
- * const app = createApp(App, container);
- * ```
+ * Mounts a root component into a selector or element and returns its unmount handle.
+ * Existing target markup is cleared; use `hydrate()` to preserve server-rendered DOM.
  */
 export function createApp<P extends ComponentProps = {}>(
   component: ComponentFn<P>,
   target: string | Element,
-) {
-  const container = isString(target) ? document.querySelector(target) : (target as Element);
+): AppInstance | undefined {
+  const container = isString(target) ? document.querySelector(target) : target;
   if (!container) {
-    if (__DEV__) {
-      warn(`Target element not found: ${target}`);
-    }
+    if (__DEV__) warn(`Target element not found: ${target}`);
     return;
   }
 
-  const existingContent = container.innerHTML;
-  if (existingContent) {
+  if (container.innerHTML) {
     if (__DEV__) {
-      // `[data-hk]` markers mean SSR markup — the user likely wants hydrate().
       if (container.querySelector('[data-hk]')) {
         warn(
-          `Target element contains server-rendered markup ([data-hk]); ` +
-            `createApp() will discard it and render from scratch. ` +
-            `Did you mean to call hydrate() or createSSRApp()?`,
+          'Target element contains server-rendered markup ([data-hk]); ' +
+            'createApp() will discard it and render from scratch. ' +
+            'Did you mean to call hydrate()?',
         );
       } else {
         warn(`Target element is not empty, it will be cleared: ${target}`);
@@ -56,27 +38,25 @@ export function createApp<P extends ComponentProps = {}>(
   }
 
   const scope = createScope();
-  let rootNode: Component | undefined;
+  holdMounts(scope);
+  let root: AnyNode;
   try {
     runWithScope(scope, () => {
-      const mountedRoot = createComponent(component);
-      if (isComponent(mountedRoot)) {
-        rootNode = mountedRoot;
-        insertNode(container, mountedRoot);
-      }
+      root = createComponent(component);
+      insert(container, root);
     });
-  } catch (error_) {
+  } catch (error) {
     disposeScope(scope);
-    throw error_;
+    throw error;
   }
 
+  releaseMounts(scope);
+
   return {
-    root: rootNode,
+    root,
     unmount: () => {
-      // destroy() removes DOM nodes and disposes the component's own scope first;
-      // then disposeScope cleans up the root application scope (provide context, etc.)
-      rootNode?.destroy();
       disposeScope(scope);
+      container.textContent = '';
     },
   };
 }

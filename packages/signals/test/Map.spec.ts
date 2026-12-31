@@ -1,4 +1,4 @@
-import { effect, isReactive, reactive, toRaw } from '../src';
+import { effect, isReactive, isShallow, reactive, toRaw } from '../src';
 
 describe('reactivity/collections', () => {
   function coverCollectionFn(collection: Map<any, any>, fnName: string) {
@@ -411,7 +411,6 @@ describe('reactivity/collections', () => {
       expect(`Reactive Map contains both the raw and reactive`).toHaveBeenWarned();
     });
 
-    // #877
     it('should not trigger key iteration when setting existing keys', () => {
       const map = reactive(new Map());
       const spy = vi.fn();
@@ -489,6 +488,13 @@ describe('reactivity/collections', () => {
       for (const key of Object.getOwnPropertySymbols(Object.getPrototypeOf(rawIterator))) {
         expect(key in wrappedIterator).toBe(true);
       }
+    });
+
+    it('reports isShallow accurately and handles nested reactive Map missing-key get', () => {
+      const inner = reactive(new Map<string, number>());
+      const outer = reactive(inner);
+      expect(isShallow(inner)).toBe(false);
+      expect(outer.get('missing')).toBeUndefined();
     });
   });
 });

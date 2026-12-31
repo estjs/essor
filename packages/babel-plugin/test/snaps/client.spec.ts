@@ -60,7 +60,7 @@ describe('should work with jsx client transform', () => {
     (tag) => {
       const output = transformCode(`const element = <${tag}>A{first}B{second}</${tag}>;`);
 
-      expect(output.match(/_insertTextContent\$\(/g)).toHaveLength(1);
+      expect(output.match(/_insertText\$\(/g)).toHaveLength(1);
       expect(output).not.toContain('<!>');
       expect(output).not.toContain('_insert$(');
     },
@@ -291,6 +291,7 @@ describe('should work with jsx client transform', () => {
         <div>
           <span>Icon</span>
           {label}
+          <span>Tail</span>
         </div>
       );
     `;
@@ -761,7 +762,7 @@ describe('should work with jsx client transform', () => {
     expect(output).toMatchSnapshot();
   });
 
-  it('preserves map callback statements and extracts keys into For callbacks', () => {
+  it('bails out safely when map callback prelude synchronously reads item', () => {
     const inputCode = `
       const element = (
         <ul>
@@ -773,13 +774,11 @@ describe('should work with jsx client transform', () => {
       );
     `;
     const output = transformCode(inputCode);
-    expect(output).toContain('key: item => {');
-    expect(output).toContain('return label;');
-    expect(output).not.toContain('_patchAttr$(_el$2, "key"');
-    expect(output).toMatchSnapshot();
+    expect(output).toContain('items.map');
+    expect(output).not.toContain('_createComponent$(_For$');
   });
 
-  it('extracts item-derived keys when map callback statements are present', () => {
+  it('bails out safely when map callback prelude computes derived label from item', () => {
     const inputCode = `
       const element = (
         <ul>
@@ -791,15 +790,11 @@ describe('should work with jsx client transform', () => {
       );
     `;
     const output = transformCode(inputCode);
-
-    expect(output).toContain('const label = getIconLinkLabel(item);');
-    expect(output).toContain('key: item => {');
-    expect(output).toContain('return item.id;');
-    expect(output).not.toContain('_patchAttr$(_el$2, "key"');
-    expect(output).toMatchSnapshot();
+    expect(output).toContain('items.map');
+    expect(output).not.toContain('_createComponent$(_For$');
   });
 
-  it('compiles prelude-derived keys into generated key callbacks', () => {
+  it('bails out safely when key prelude has side effects', () => {
     const inputCode = `
       const element = (
         <ul>
@@ -811,12 +806,9 @@ describe('should work with jsx client transform', () => {
       );
     `;
     const output = transformCode(inputCode);
-
     expect(output).toContain('const id = nextId++;');
-    expect(output).toContain(`key: item => {
-      const id = nextId++;
-      return id;
-    }`);
+    expect(output).toContain('items.map');
+    expect(output).not.toContain('_createComponent$(_For$');
   });
 
   it('should work with nested components and props', () => {
@@ -1225,7 +1217,7 @@ describe('should work with jsx client transform', () => {
     expect(output).toMatchSnapshot();
   });
 
-  it('should work with For', () => {
+  it('should work with For (normal createComponent + reactive item accessor)', () => {
     const code = `
       <tbody>
         {data.value.map((item) => <Row key={item.id} item={item} other={1} {...{other:2}} />)}
@@ -1235,10 +1227,9 @@ describe('should work with jsx client transform', () => {
     expect(output).toContain('For as _For$');
     expect(output).toContain('_createComponent$(_For$, {');
     expect(output).toContain('data.value');
-    expect(output).toContain('item => Row(');
-    expect(output).not.toContain('_createComponent$(Row');
+    expect(output).toContain('_createComponent$(Row');
+    expect(output).toContain('item()');
     expect(output).not.toContain('data.value.map(');
-    expect(output).toMatchSnapshot();
   });
 
   it('preserves the index param in For children callbacks', () => {
@@ -1297,7 +1288,7 @@ describe('should work with jsx client transform', () => {
     `);
     // 4th argument `true` = isSVG (SVG className is an SVGAnimatedString;
     // patchClass must use setAttribute, not el.className).
-    expect(output).toContain('_patchClass$(_el$, _p$.c0, _p$.c0 = _v$, true)');
+    expect(output).toContain('_patchClass$(_el$, _p$, _v$, true)');
   });
 
   it('registers delegated events via the _$<name> slot + delegateEvents', () => {

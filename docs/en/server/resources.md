@@ -161,4 +161,4 @@ if (data.error.value) {
 
 ## Related APIs
 
-- [Suspense](../components/Suspense.md) - Handle async loading states
+- [Suspense](../components/suspense.md) - Handle async loading states

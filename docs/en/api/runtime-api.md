@@ -1,6 +1,6 @@
 # Runtime API
 
-This document covers the core runtime APIs provided by the `@estjs/template` package, including app mounting, template creation, list rendering, and async resource management.
+This document covers the core runtime APIs provided by the `essor` package, including app mounting, template creation, list rendering, and async resource management.
 
 ## createApp
 
@@ -34,6 +34,38 @@ const app = createApp(App, '#root');
 
 // Later, tear down the app
 app?.unmount();
+```
+
+## createComponent
+
+Create a lazy component instance when a caller needs to control a component
+without creating a whole app.
+
+```ts
+function createComponent<P extends ComponentProps>(
+  component: ComponentFn<P>,
+  props?: P,
+): Component<P>;
+```
+
+- `mount(parent, before?)` mounts the instance. Calling it again while mounted
+  moves the existing nodes without rerunning the component. If `before` is not a
+  child of `parent`, the nodes are appended.
+- `update(props)` replaces the live prop descriptors and refreshes root bindings;
+  it does not rerun the component function.
+- `forceUpdate()` destroys the current scope and mounts the component again.
+- `destroy()` removes the current DOM and disposes its scope. Props remain on
+  the instance, so it can be mounted again.
+
+```ts
+import { createComponent } from 'essor';
+import Card from './Card';
+
+const container = document.querySelector('#app')!;
+const card = createComponent(Card, { title: 'Account' });
+card.mount(container);
+card.update({ title: 'Settings' });
+card.destroy();
 ```
 
 **Sharing state across the app:**
@@ -121,12 +153,32 @@ function Card() {
 }
 ```
 
+## Show
+
+Render one of two branches from a reactive condition. The previous branch scope is disposed when the selected branch changes.
+
+```tsx
+import { Show } from 'essor';
+
+<Show when={$user} fallback={<p>Sign in</p>}>
+  {(user) => <p>Welcome, {user.name}</p>}
+</Show>
+```
+
+`when` accepts a value, signal, or accessor. With `keyed: true`, the child receives the current truthy value and rerenders when that value changes; otherwise it receives an accessor that stays connected to the active branch.
+
+```tsx
+<Show when={$user} keyed>
+  {(user) => <UserCard user={user} />}
+</Show>
+```
+
 ## For
 
 Efficient list rendering component with a key-based diff algorithm that minimizes DOM operations.
 
 ```tsx
-import { For } from '@estjs/template';
+import { For } from 'essor';
 ```
 
 ### Props
@@ -180,7 +232,7 @@ function TodoList() {
 Render multiple child nodes without a wrapper DOM node.
 
 ```tsx
-import { Fragment } from '@estjs/template';
+import { Fragment } from 'essor';
 
 function List() {
   return (
@@ -211,7 +263,7 @@ function List() {
 Render children into a specified DOM node, commonly used for modals, dropdowns, and tooltips.
 
 ```tsx
-import { Portal } from '@estjs/template';
+import { Portal } from 'essor';
 
 function Modal({ children }) {
   return (
@@ -233,7 +285,7 @@ function Modal({ children }) {
 Manage async loading states, displaying fallback UI while async resources are loading.
 
 ```tsx
-import { Suspense } from '@estjs/template';
+import { Suspense } from 'essor';
 
 function AsyncPage() {
   return (
@@ -245,6 +297,23 @@ function AsyncPage() {
 ```
 
 When components or resources wrapped by `Suspense` initiate async requests, the fallback is shown automatically. Once all async operations complete, the actual content is rendered.
+
+## defineAsyncComponent
+
+Create a component from a dynamic import. The loader may resolve to a component function or a module with a `default` component export.
+
+```tsx
+import { defineAsyncComponent } from 'essor';
+
+const Chart = defineAsyncComponent(() => import('./Chart'), {
+  loading: () => <p>Loading chart…</p>,
+  error: ({ error, retry }) => <button onClick={retry}>{error.message}</button>,
+  delay: 200,
+  timeout: 10_000,
+});
+```
+
+`delay` defaults to 200 ms. `timeout` is optional. `ssr` selects the server behavior: `'blocking'` (default) loads for server rendering; `'client-only'` leaves the server output empty and loads in the browser.
 
 ## createResource
 
@@ -269,7 +338,7 @@ function createResource<T>(
 ### Example
 
 ```tsx
-import { createResource } from '@estjs/template';
+import { createResource } from 'essor';
 
 function UserProfile({ userId }) {
   const [user, { refetch }] = createResource(async (signal) => {
